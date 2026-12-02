@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -217,5 +218,51 @@ func TestScheduledPoster_RetriesDisableOnConflict(t *testing.T) {
 	}
 	if len(f.poster.calls) != 0 {
 		t.Fatalf("配信終了後に投稿した: %v", f.poster.calls)
+	}
+}
+
+func TestScheduledPoster_RestartsFromAWhenSlotChangesAfterA(t *testing.T) {
+	f := newScheduleFixture(t)
+	f.tick(time.Date(2026, 12, 2, 10, 20, 30, 0, jst)) // 10:20 の回の A
+	f.tick(time.Date(2026, 12, 2, 10, 40, 30, 0, jst)) // B の前に次の回が来た
+	want := []string{"chat1|" + ScheduledMessageA, "chat1|" + ScheduledMessageA}
+	if len(f.poster.calls) != 2 || f.poster.calls[0] != want[0] || f.poster.calls[1] != want[1] {
+		t.Fatalf("calls = %v, want %v", f.poster.calls, want)
+	}
+}
+
+type flakyBotSettingsStore struct {
+	*memory.BotSettingsStore
+	failLoad int
+}
+
+func (s *flakyBotSettingsStore) Load(ctx context.Context) (port.BotSettings, int64, error) {
+	if s.failLoad > 0 {
+		s.failLoad--
+		return port.BotSettings{}, 0, errors.New("load failed")
+	}
+	return s.BotSettingsStore.Load(ctx)
+}
+
+func TestScheduledPoster_ReloadsAfterLoadFailure(t *testing.T) {
+	mem := memory.NewBotSettingsStore()
+	enabledAt := time.Date(2026, 12, 2, 10, 5, 0, 0, jst)
+	if err := mem.Save(context.Background(), port.BotSettings{Enabled: true, VideoID: "v1", EnabledAt: enabledAt}, 0); err != nil {
+		t.Fatal(err)
+	}
+	store := &flakyBotSettingsStore{BotSettingsStore: mem, failLoad: 1}
+	poster := &fakePoster{}
+	clock := &mutableClock{t: enabledAt.Add(time.Minute)}
+	sp := &ScheduledPoster{Store: store, Poster: NewPacedPoster(poster, clock, PostSpacing), Clock: clock}
+	live := domain.LiveState{Status: domain.StatusActive, VideoID: "v1", LiveChatID: "chat1"}
+
+	sp.OnStatus(context.Background(), live) // 起動直後の読み込みが失敗する
+	sp.OnStatus(context.Background(), live) // 配信の状態は同じでも読み直す
+	clock.mu.Lock()
+	clock.t = time.Date(2026, 12, 2, 10, 20, 30, 0, jst)
+	clock.mu.Unlock()
+	sp.OnStatus(context.Background(), live)
+	if len(poster.calls) != 1 || poster.calls[0] != "chat1|"+ScheduledMessageA {
+		t.Fatalf("calls = %v, want A を 1 件", poster.calls)
 	}
 }

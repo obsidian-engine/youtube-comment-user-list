@@ -10,6 +10,7 @@ import (
 
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/adapter/memory"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/domain"
+	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/port"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/usecase"
 )
 
@@ -20,7 +21,8 @@ func newBotSettingsRouter(t *testing.T, st domain.LiveState) (http.Handler, *mem
 		t.Fatal(err)
 	}
 	store := memory.NewBotSettingsStore()
-	h := &Handlers{BotSettings: &usecase.BotSettingsUsecase{Store: store, State: state, Clock: &fakeClockForURL{}}}
+	uc := &usecase.BotSettingsUsecase{Store: store, State: state, Clock: &fakeClockForURL{}, Scheduler: &usecase.ScheduledPoster{Store: store}}
+	h := &Handlers{BotSettings: uc}
 	return NewRouter(h, "http://localhost:5173", ""), store
 }
 
@@ -62,5 +64,21 @@ func TestBotSettings_PutWithoutEnabledReturns400(t *testing.T) {
 	router, _ := newBotSettingsRouter(t, domain.LiveState{Status: domain.StatusActive, VideoID: "v1"})
 	if rec := putBotSettings(router, `{}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestBotSettings_GetReturnsStoredValue(t *testing.T) {
+	router, store := newBotSettingsRouter(t, domain.LiveState{Status: domain.StatusActive, VideoID: "v1"})
+	if err := store.Save(context.Background(), port.BotSettings{Enabled: true, VideoID: "v1"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	get := httptest.NewRecorder()
+	router.ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/bot-settings", nil))
+	var out usecase.BotSettingsView
+	if err := json.Unmarshal(get.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.Enabled || !out.Available || len(out.Messages) != 2 {
+		t.Errorf("GET = %+v", out)
 	}
 }

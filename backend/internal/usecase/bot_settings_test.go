@@ -77,3 +77,32 @@ func TestBotSettings_GetOffWithoutRecord(t *testing.T) {
 		t.Fatalf("out=%+v err=%v", out, err)
 	}
 }
+
+func TestBotSettings_GetKeepsValueAcrossNewUsecase(t *testing.T) {
+	uc, store := newBotSettingsFixture(t, domain.LiveState{Status: domain.StatusActive, VideoID: "v1"})
+	if _, err := uc.Set(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	// 反映でサーバが入れ替わった場面: 保存先だけを引き継いで usecase を作り直す。
+	next := &BotSettingsUsecase{Store: store, State: uc.State, Clock: uc.Clock, Scheduler: &ScheduledPoster{Store: store}}
+	out, err := next.Get(context.Background())
+	if err != nil || !out.Enabled {
+		t.Fatalf("out=%+v err=%v", out, err)
+	}
+}
+
+func TestBotSettings_EnableRejectedWithoutBotAccount(t *testing.T) {
+	uc, store := newBotSettingsFixture(t, domain.LiveState{Status: domain.StatusActive, VideoID: "v1"})
+	uc.Scheduler = nil
+	_, err := uc.Set(context.Background(), true)
+	var apiErr *domain.APIError
+	if !errors.As(err, &apiErr) || apiErr.Code != domain.ErrCodeConflict {
+		t.Fatalf("err = %v, want conflict", err)
+	}
+	if _, ver, _ := store.Load(context.Background()); ver != 0 {
+		t.Fatal("保存先が変わった")
+	}
+	if out, _ := uc.Get(context.Background()); out.Available {
+		t.Errorf("Available = true, want false")
+	}
+}

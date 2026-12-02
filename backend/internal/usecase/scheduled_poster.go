@@ -38,8 +38,11 @@ type ScheduledPoster struct {
 
 type slotProgress struct {
 	done  time.Time // 投稿を終えた最新の回
-	aDone bool      // 処理中の回で文言 A を処理したか
+	aSlot time.Time // 文言 A を処理した回。B を投稿するのは、この回が今の回と同じときだけ
 }
+
+// scheduledPostTimeout は 1 回の OnStatus で保存先と YouTube を呼ぶ時間の上限。
+const scheduledPostTimeout = 10 * time.Second
 
 // Apply は画面から保存した設定を反映する。
 func (p *ScheduledPoster) Apply(s port.BotSettings) {
@@ -54,15 +57,24 @@ func (p *ScheduledPoster) Apply(s port.BotSettings) {
 func (p *ScheduledPoster) OnStatus(ctx context.Context, st domain.LiveState) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	// 画面が前の /status を中断すると要求の ctx も止まる。投稿の途中で止まると文言 A を飛ばすので、要求の中断から切り離す。
+	// 上限は mutex を確保した後に作り、前の呼び出しを待った時間を含めない。
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), scheduledPostTimeout)
+	defer cancel()
 	now := p.Clock.Now()
 
 	if !p.initialized || st.Status != p.lastStatus || st.VideoID != p.lastVideoID {
+		if err := p.reload(ctx, st, now); err != nil {
+			// 控えの変数を更新しないので、次の呼び出しで読み直す。
+			log.Printf("[SCHEDULED_POST] reload settings failed: %v", err)
+			p.initialized = false
+			return
+		}
 		p.initialized = true
 		p.lastStatus = st.Status
 		p.lastVideoID = st.VideoID
-		p.reload(ctx, st, now)
 	}
-	if !p.isTarget(p.settings, st) {
+	if !isBotTarget(p.settings, st) {
 		return
 	}
 	slot := latestSlot(now, p.settings.EnabledAt)
@@ -85,8 +97,9 @@ func (p *ScheduledPoster) OnStatus(ctx context.Context, st domain.LiveState) {
 		return
 	}
 
+	postB := prog.aSlot.Equal(slot)
 	text := ScheduledMessageA
-	if prog.aDone {
+	if postB {
 		text = ScheduledMessageB
 	}
 	ok, err := p.Poster.TryPost(ctx, st.LiveChatID, text)
@@ -95,28 +108,32 @@ func (p *ScheduledPoster) OnStatus(ctx context.Context, st domain.LiveState) {
 	}
 	if err != nil {
 		log.Printf("[SCHEDULED_POST] post to video %s failed: %v", st.VideoID, err)
+		if errors.Is(err, context.DeadlineExceeded) {
+			// 上限切れは投稿したか分からないが、送れていない可能性が高いので、次の呼び出しで同じ文言を試す。
+			return
+		}
 	}
 	// 失敗した投稿をやり直さず、次の文言へ進む。やり直すと 1 分ごとに同じ文言の投稿を試み続けるため。
-	if !prog.aDone {
-		prog.aDone = true
+	if !postB {
+		prog.aSlot = slot
 		return
 	}
 	prog.done = slot
-	prog.aDone = false
+	prog.aSlot = time.Time{}
 }
 
 // reload は配信の状態が変わったときに保存先を読み、今の配信が対象でなければオフに上書きする。
-func (p *ScheduledPoster) reload(ctx context.Context, st domain.LiveState, now time.Time) {
+func (p *ScheduledPoster) reload(ctx context.Context, st domain.LiveState, now time.Time) error {
 	s, err := p.disableIfNotTarget(ctx, st)
 	if err != nil {
-		log.Printf("[SCHEDULED_POST] reload settings failed: %v", err)
-		return
+		return err
 	}
 	p.settings = s
 	if s.Enabled {
 		// 起動の直後や反映の直後に、過ぎた回の文言をまとめて投稿しないよう、最新の回を投稿済みとみなす。
 		p.ensureProgress(s, latestSlot(now, s.EnabledAt))
 	}
+	return nil
 }
 
 // disableIfNotTarget は保存先を読み、今の配信が対象でなければオフに上書きする。
@@ -130,7 +147,7 @@ func (p *ScheduledPoster) disableIfNotTarget(ctx context.Context, st domain.Live
 		if err != nil {
 			return port.BotSettings{}, err
 		}
-		if !s.Enabled || p.isTarget(s, st) {
+		if !s.Enabled || isBotTarget(s, st) {
 			return s, nil
 		}
 		err = p.Store.Save(ctx, port.BotSettings{}, ver)
@@ -149,7 +166,8 @@ func sameSettings(a, b port.BotSettings) bool {
 	return a.Enabled == b.Enabled && a.VideoID == b.VideoID && a.EnabledAt.Equal(b.EnabledAt)
 }
 
-func (p *ScheduledPoster) isTarget(s port.BotSettings, st domain.LiveState) bool {
+// isBotTarget は、保存先がオンで、対象の配信が今の配信中の配信かを返す。画面の表示と投稿の可否はこの 1 つの判定で決める。
+func isBotTarget(s port.BotSettings, st domain.LiveState) bool {
 	return s.Enabled && st.Status == domain.StatusActive && s.VideoID != "" && s.VideoID == st.VideoID
 }
 

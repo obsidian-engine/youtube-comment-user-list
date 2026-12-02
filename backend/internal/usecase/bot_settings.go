@@ -10,9 +10,11 @@ import (
 
 // BotSettingsView は画面に返す定期投稿の設定。
 type BotSettingsView struct {
-	Enabled         bool `json:"enabled"`
-	Live            bool `json:"live"`
-	IntervalMinutes int  `json:"intervalMinutes"`
+	Enabled         bool     `json:"enabled"`
+	Live            bool     `json:"live"`
+	Available       bool     `json:"available"` // bot アカウントが設定され、投稿できるか
+	IntervalMinutes int      `json:"intervalMinutes"`
+	Messages        []string `json:"messages"`
 }
 
 // BotSettingsUsecase は定期投稿のオンオフを読み書きする。
@@ -44,6 +46,9 @@ func (u *BotSettingsUsecase) Set(ctx context.Context, enabled bool) (BotSettings
 	}
 	next := port.BotSettings{}
 	if enabled {
+		if u.Scheduler == nil {
+			return BotSettingsView{}, &domain.APIError{Code: domain.ErrCodeConflict, Message: "bot アカウントが設定されていないので、定期投稿をオンにできません"}
+		}
 		if st.Status != domain.StatusActive {
 			return BotSettingsView{}, &domain.APIError{Code: domain.ErrCodeConflict, Message: "定期投稿は配信中だけオンにできます"}
 		}
@@ -70,10 +75,11 @@ func (u *BotSettingsUsecase) Set(ctx context.Context, enabled bool) (BotSettings
 }
 
 func (u *BotSettingsUsecase) view(s port.BotSettings, st domain.LiveState) BotSettingsView {
-	live := st.Status == domain.StatusActive
 	return BotSettingsView{
-		Enabled:         s.Enabled && live && s.VideoID == st.VideoID,
-		Live:            live,
+		Enabled:         isBotTarget(s, st),
+		Live:            st.Status == domain.StatusActive,
+		Available:       u.Scheduler != nil,
 		IntervalMinutes: ScheduledIntervalMinutes,
+		Messages:        []string{ScheduledMessageA, ScheduledMessageB},
 	}
 }
