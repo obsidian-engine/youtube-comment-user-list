@@ -260,7 +260,10 @@ export async function putReplyTarget(channelId: string, enabled: boolean): Promi
 export type BotSettings = {
   enabled: boolean
   live: boolean
+  // bot アカウントが設定され、投稿できるか
+  available: boolean
   intervalMinutes: number
+  messages: string[]
 }
 
 export async function getBotSettings(signal?: AbortSignal): Promise<BotSettings> {

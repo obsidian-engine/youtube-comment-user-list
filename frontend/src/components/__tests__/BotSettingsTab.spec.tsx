@@ -3,7 +3,7 @@ import { describe, test, expect } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../mocks/setup'
 import { __mock } from '../../mocks/handlers'
-import { BotSettingsTab } from '../BotSettingsTab'
+import { BotSettingsTab, formatPostTimes } from '../BotSettingsTab'
 
 describe('BotSettingsTab', () => {
   test('配信中でないときはチェックボックスを無効にし、理由を表示する', async () => {
@@ -38,7 +38,7 @@ describe('BotSettingsTab', () => {
       http.get('*/bot-settings', () => {
         getCount++
         if (getCount > 1) return new HttpResponse(null, { status: 500 })
-        return HttpResponse.json({ enabled: false, live: true, intervalMinutes: 20 })
+        return HttpResponse.json({ enabled: false, live: true, available: true, intervalMinutes: 20, messages: [] })
       }),
       http.put('*/bot-settings', () =>
         HttpResponse.json({ error: 'not live' }, { status: 409 }),
@@ -58,6 +58,42 @@ describe('BotSettingsTab', () => {
     expect(box).toBeEnabled()
     fireEvent.click(box)
     await waitFor(() => expect(box).not.toBeChecked())
+  })
+
+  test('配信の status か videoId が変わったら設定を読み直す', async () => {
+    __mock.botEnabled = true
+    __mock.botLive = true
+    const { rerender } = render(<BotSettingsTab status="ACTIVE" videoId="v1" />)
+    const box = await screen.findByRole('checkbox', { name: '定期投稿 bot' })
+    expect(box).toBeChecked()
+    // 配信が終わり、サーバ側で自動でオフになった
+    __mock.botEnabled = false
+    __mock.botLive = false
+    rerender(<BotSettingsTab status="WAITING" videoId="v1" />)
+    await waitFor(() => expect(box).not.toBeChecked())
+  })
+
+  test('bot アカウントが無いときはオンにできない', async () => {
+    server.use(
+      http.get('*/bot-settings', () =>
+        HttpResponse.json({ enabled: false, live: true, available: false, intervalMinutes: 20, messages: [] }),
+      ),
+    )
+    render(<BotSettingsTab />)
+    const box = await screen.findByRole('checkbox', { name: '定期投稿 bot' })
+    expect(box).toBeDisabled()
+    expect(screen.getByText('bot アカウントが設定されていないので使えません')).toBeInTheDocument()
+  })
+
+  test('投稿の条件を表示する', async () => {
+    render(<BotSettingsTab />)
+    await screen.findByRole('checkbox', { name: '定期投稿 bot' })
+    expect(screen.getByText('画面を開いていて、名前読み上げの自動更新がオンの間に投稿します')).toBeInTheDocument()
+  })
+
+  test('投稿の時刻を間隔から組み立てる', () => {
+    expect(formatPostTimes(20)).toBe('毎時 00 分・20 分・40 分 (日本時間)')
+    expect(formatPostTimes(30)).toBe('毎時 00 分・30 分 (日本時間)')
   })
 
   test('設定を読み込めなかったらエラーを表示する', async () => {

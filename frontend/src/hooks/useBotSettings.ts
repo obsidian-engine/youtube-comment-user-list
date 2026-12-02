@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { getBotSettings, putBotSettings } from '../utils/api'
 import type { BotSettings } from '../utils/api'
 
-export function useBotSettings() {
+// liveKey は配信の status と videoId。配信が終わるか切り替わるとサーバ側で自動でオフになるので、変わったら読み直す
+export function useBotSettings(liveKey?: string) {
   const [settings, setSettings] = useState<BotSettings | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -16,7 +17,7 @@ export function useBotSettings() {
 
   useEffect(() => {
     void load()
-  }, [load])
+  }, [load, liveKey])
 
   // 画面を先に切り替え、保存に失敗したら元の状態に戻す
   const toggle = useCallback(async () => {

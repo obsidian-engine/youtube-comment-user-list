@@ -206,7 +206,7 @@ export default function App() {
           <LogPanel entries={logEntries.entries} onClear={logEntries.clear} />
         )}
 
-        {activeTab === 'bot' && <BotSettingsTab />}
+        {activeTab === 'bot' && <BotSettingsTab status={state.status} videoId={state.currentVideoId} />}
 
         {activeTab === 'history' && <HistoryTab />}
 
