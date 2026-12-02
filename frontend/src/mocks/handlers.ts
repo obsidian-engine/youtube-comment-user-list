@@ -14,6 +14,7 @@ let users: User[] = []
 let videoId: string | undefined
 let botEnabled = false
 let botLive = false
+let botConfig: { intervalMinutes: number; messages: string[] } | null = null
 
 export const resetMockState = () => {
   state = 'WAITING'
@@ -21,9 +22,19 @@ export const resetMockState = () => {
   videoId = undefined
   botEnabled = false
   botLive = false
+  botConfig = null
 }
 
 export const handlers = [
+  http.put('*/bot-settings/config', async ({ request }) => {
+    const body = (await request.json()) as { messages: string[]; intervalMinutes: number }
+    if (body.messages.length < 1 || body.messages.some((m) => m.trim() === '')) {
+      return HttpResponse.json({ error: 'invalid_argument', message: '文言が空です', code: 'invalid_argument' }, { status: 400 })
+    }
+    botConfig = { intervalMinutes: body.intervalMinutes, messages: body.messages }
+    return HttpResponse.json(botView())
+  }),
+
   // 状態
   http.get('*/status', () => {
     return HttpResponse.json({ status: state, count: users.length, videoId })
@@ -97,8 +108,8 @@ function botView() {
     enabled: botEnabled,
     live: botLive,
     available: true,
-    intervalMinutes: 20,
-    messages: ['段位戦配信につき、コメント前に概要欄をご一読ください👍', '裏で先生に見ていただいてるので、打牌に関するアドバイスや批判等は不要です'],
+    intervalMinutes: botConfig?.intervalMinutes ?? 20,
+    messages: botConfig?.messages ?? ['段位戦配信につき、コメント前に概要欄をご一読ください👍', '裏で先生に見ていただいてるので、打牌に関するアドバイスや批判等は不要です'],
   }
 }
 

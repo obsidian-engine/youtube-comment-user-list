@@ -280,3 +280,13 @@ export async function putBotSettings(enabled: boolean): Promise<BotSettings> {
   })
   return json<BotSettings>(res)
 }
+
+// 定期投稿の文言と間隔を保存する。オンオフは変わらない
+export async function putBotConfig(messages: string[], intervalMinutes: number): Promise<BotSettings> {
+  const res = await fetch(`${BASE}/bot-settings/config`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages, intervalMinutes }),
+  })
+  return json<BotSettings>(res)
+}

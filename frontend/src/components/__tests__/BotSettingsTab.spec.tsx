@@ -3,7 +3,7 @@ import { describe, test, expect } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../mocks/setup'
 import { __mock } from '../../mocks/handlers'
-import { BotSettingsTab, formatPostTimes } from '../BotSettingsTab'
+import { BotSettingsTab, formatPostTimes, postsPerHour } from '../BotSettingsTab'
 
 describe('BotSettingsTab', () => {
   test('配信中でないときはチェックボックスを無効にし、理由を表示する', async () => {
@@ -17,7 +17,7 @@ describe('BotSettingsTab', () => {
     render(<BotSettingsTab />)
     await screen.findByRole('checkbox', { name: '定期投稿 bot' })
     expect(screen.getByText('毎時 00 分・20 分・40 分 (日本時間)')).toBeInTheDocument()
-    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    expect(screen.getAllByRole('textbox')).toHaveLength(2)
   })
 
   test('配信中ならオンにでき、保存した状態を表示する', async () => {
@@ -100,5 +100,57 @@ describe('BotSettingsTab', () => {
     server.use(http.get('*/bot-settings', () => new HttpResponse(null, { status: 500 })))
     render(<BotSettingsTab />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Bot の設定を読み込めませんでした')
+  })
+
+  test('文言を追加して間隔を変えて保存すると、保存した内容を表示する', async () => {
+    render(<BotSettingsTab />)
+    await screen.findByRole('checkbox', { name: '定期投稿 bot' })
+    fireEvent.click(screen.getByRole('button', { name: '文言を追加' }))
+    fireEvent.change(screen.getByLabelText('文言 3'), { target: { value: '三つ目' } })
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '30' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('保存しました')).toBeInTheDocument()
+    expect(screen.getByText('毎時 00 分・30 分 (日本時間)')).toBeInTheDocument()
+    expect(screen.getByLabelText('文言 3')).toHaveValue('三つ目')
+  })
+
+  test('空の文言は保存できず、6 件目は追加できない', async () => {
+    render(<BotSettingsTab />)
+    await screen.findByRole('checkbox', { name: '定期投稿 bot' })
+    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '  ' } })
+    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
+    expect(screen.getByText('空の文言は保存できません')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: 'a' } })
+    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: '文言を追加' }))
+    expect(screen.getByRole('button', { name: '文言を追加' })).toBeDisabled()
+  })
+
+  test('文言は 1 件までしか減らせない', async () => {
+    render(<BotSettingsTab />)
+    await screen.findByRole('checkbox', { name: '定期投稿 bot' })
+    fireEvent.click(screen.getByRole('button', { name: '文言 2 を削除' }))
+    expect(screen.getByRole('button', { name: '文言 1 を削除' })).toBeDisabled()
+  })
+
+  test('1 時間の投稿が 20 件以上になるときだけ注意を表示する', async () => {
+    expect(postsPerHour(4, 10)).toBe(24)
+    expect(postsPerHour(2, 10)).toBe(12)
+    render(<BotSettingsTab />)
+    await screen.findByRole('checkbox', { name: '定期投稿 bot' })
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '10' } })
+    expect(screen.queryByText(/API の 1 日の上限/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '文言を追加' }))
+    fireEvent.click(screen.getByRole('button', { name: '文言を追加' }))
+    expect(screen.getByText(/API の 1 日の上限/)).toBeInTheDocument()
+  })
+
+  test('保存に失敗したら入力を残し、エラーを表示する', async () => {
+    server.use(http.put('*/bot-settings/config', () => new HttpResponse(null, { status: 500 })))
+    render(<BotSettingsTab />)
+    await screen.findByRole('checkbox', { name: '定期投稿 bot' })
+    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '書き換えた' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('文言と間隔を保存できませんでした')
+    expect(screen.getByLabelText('文言 1')).toHaveValue('書き換えた')
   })
 })

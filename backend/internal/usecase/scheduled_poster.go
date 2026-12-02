@@ -12,7 +12,7 @@ import (
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/port"
 )
 
-// 定期投稿の文言と間隔。MVP では画面から変えないので定数で持つ。
+// 定期投稿の既定の文言と間隔。画面から保存していないときに使う。
 const (
 	ScheduledMessageA        = "段位戦配信につき、コメント前に概要欄をご一読ください👍"
 	ScheduledMessageB        = "裏で先生に見ていただいてるので、打牌に関するアドバイスや批判等は不要です"
@@ -37,8 +37,39 @@ type ScheduledPoster struct {
 }
 
 type slotProgress struct {
-	done  time.Time // 投稿を終えた最新の回
-	aSlot time.Time // 文言 A を処理した回。B を投稿するのは、この回が今の回と同じときだけ
+	done  time.Time  // 投稿を終えた最新の回
+	round *postRound // 投稿の途中の回。無ければ nil
+}
+
+// postRound は 1 つの回の途中の状態。最初の文言を投稿するときの文言を固定し、保存の変更を反映しない。
+type postRound struct {
+	slot     time.Time
+	messages []string
+	next     int // 次に投稿する文言の位置
+}
+
+// scheduleMessages は設定の文言を返す。保存していないときは既定の文言を返す。
+func scheduleMessages(s port.BotSettings) []string {
+	if len(s.Messages) == 0 {
+		return []string{ScheduledMessageA, ScheduledMessageB}
+	}
+	return s.Messages
+}
+
+// scheduleInterval は設定の間隔 (分) を返す。保存していないときは既定の間隔を返す。
+func scheduleInterval(s port.BotSettings) int {
+	if s.IntervalMinutes == 0 {
+		return ScheduledIntervalMinutes
+	}
+	return s.IntervalMinutes
+}
+
+// slotLowerBound は回にできる時刻の下限を返す。オンにした時刻と、文言と間隔を保存した時刻の遅いほう。
+func slotLowerBound(s port.BotSettings) time.Time {
+	if s.ConfigSavedAt.After(s.EnabledAt) {
+		return s.ConfigSavedAt
+	}
+	return s.EnabledAt
 }
 
 // scheduledPostTimeout は 1 回の OnStatus で保存先と YouTube を呼ぶ時間の上限。
@@ -77,13 +108,18 @@ func (p *ScheduledPoster) OnStatus(ctx context.Context, st domain.LiveState) {
 	if !isBotTarget(p.settings, st) {
 		return
 	}
-	slot := latestSlot(now, p.settings.EnabledAt)
-	if slot.IsZero() {
-		return
-	}
+	slot := latestSlot(now, slotLowerBound(p.settings), scheduleInterval(p.settings))
 	prog := p.ensureProgress(p.settings, time.Time{})
-	if !slot.After(prog.done) {
-		return
+	round := prog.round
+	if round != nil && !slot.IsZero() && slot.After(round.slot) {
+		// 新しい回が来たので、前の回の未投稿の文言は投稿しない。
+		prog.done = round.slot
+		prog.round, round = nil, nil
+	}
+	if round == nil {
+		if slot.IsZero() || !slot.After(prog.done) {
+			return
+		}
 	}
 
 	// 別のサーバや自動のオフで保存先が変わっていることがあるので、投稿の直前だけ読み直す。
@@ -92,17 +128,17 @@ func (p *ScheduledPoster) OnStatus(ctx context.Context, st domain.LiveState) {
 		log.Printf("[SCHEDULED_POST] load settings failed: %v", err)
 		return
 	}
-	if !sameSettings(latest, p.settings) {
+	if !sameOnOff(latest, p.settings) {
 		p.settings = latest
 		return
 	}
+	// 文言と間隔は、別のサーバで保存された内容を新しい回から使うため、最新の内容を採用する。
+	p.settings = latest
 
-	postB := prog.aSlot.Equal(slot)
-	text := ScheduledMessageA
-	if postB {
-		text = ScheduledMessageB
+	if round == nil {
+		round = &postRound{slot: slot, messages: append([]string(nil), scheduleMessages(p.settings)...)}
 	}
-	ok, err := p.Poster.TryPost(ctx, st.LiveChatID, text)
+	ok, err := p.Poster.TryPost(ctx, st.LiveChatID, round.messages[round.next])
 	if !ok {
 		return
 	}
@@ -114,12 +150,13 @@ func (p *ScheduledPoster) OnStatus(ctx context.Context, st domain.LiveState) {
 		}
 	}
 	// 失敗した投稿をやり直さず、次の文言へ進む。やり直すと 1 分ごとに同じ文言の投稿を試み続けるため。
-	if !postB {
-		prog.aSlot = slot
+	round.next++
+	if round.next >= len(round.messages) {
+		prog.done = round.slot
+		prog.round = nil
 		return
 	}
-	prog.done = slot
-	prog.aSlot = time.Time{}
+	prog.round = round
 }
 
 // reload は配信の状態が変わったときに保存先を読み、今の配信が対象でなければオフに上書きする。
@@ -131,7 +168,7 @@ func (p *ScheduledPoster) reload(ctx context.Context, st domain.LiveState, now t
 	p.settings = s
 	if s.Enabled {
 		// 起動の直後や反映の直後に、過ぎた回の文言をまとめて投稿しないよう、最新の回を投稿済みとみなす。
-		p.ensureProgress(s, latestSlot(now, s.EnabledAt))
+		p.ensureProgress(s, latestSlot(now, slotLowerBound(s), scheduleInterval(s)))
 	}
 	return nil
 }
@@ -150,9 +187,10 @@ func (p *ScheduledPoster) disableIfNotTarget(ctx context.Context, st domain.Live
 		if !s.Enabled || isBotTarget(s, st) {
 			return s, nil
 		}
-		err = p.Store.Save(ctx, port.BotSettings{}, ver)
+		off := s.Off()
+		err = p.Store.Save(ctx, off, ver)
 		if err == nil {
-			return port.BotSettings{}, nil
+			return off, nil
 		}
 		if !errors.Is(err, port.ErrConflict) {
 			return port.BotSettings{}, err
@@ -161,8 +199,9 @@ func (p *ScheduledPoster) disableIfNotTarget(ctx context.Context, st domain.Live
 	return port.BotSettings{}, err
 }
 
-// sameSettings は 2 つの設定が同じかを返す。GCS から読み戻した時刻は location を持たないので、時刻は Equal で比べる。
-func sameSettings(a, b port.BotSettings) bool {
+// sameOnOff は 2 つの設定のオンオフの項目が同じかを返す。GCS から読み戻した時刻は location を持たないので、時刻は Equal で比べる。
+// 文言と間隔は比べない。変わっていても、投稿の途中の回は固定した文言で進み、次の回から新しい内容を使う。
+func sameOnOff(a, b port.BotSettings) bool {
 	return a.Enabled == b.Enabled && a.VideoID == b.VideoID && a.EnabledAt.Equal(b.EnabledAt)
 }
 
@@ -185,11 +224,12 @@ func (p *ScheduledPoster) ensureProgress(s port.BotSettings, done time.Time) *sl
 	return prog
 }
 
-// latestSlot は now 以前で最も新しい JST の 00・20・40 分を返す。それが enabledAt 以前なら回は無いので zero を返す。
-func latestSlot(now, enabledAt time.Time) time.Time {
+// latestSlot は now 以前で最も新しい、JST の毎時 00 分を起点に intervalMinutes で区切った時刻を返す。
+// それが lowerBound 以前なら回は無いので zero を返す。
+func latestSlot(now, lowerBound time.Time, intervalMinutes int) time.Time {
 	t := now.In(scheduleLocation)
-	slot := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute()/ScheduledIntervalMinutes*ScheduledIntervalMinutes, 0, 0, scheduleLocation)
-	if !slot.After(enabledAt) {
+	slot := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute()/intervalMinutes*intervalMinutes, 0, 0, scheduleLocation)
+	if !slot.After(lowerBound) {
 		return time.Time{}
 	}
 	return slot

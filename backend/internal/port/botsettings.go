@@ -11,6 +11,20 @@ type BotSettings struct {
 	Enabled   bool      `json:"enabled"`
 	VideoID   string    `json:"videoId"`
 	EnabledAt time.Time `json:"enabledAt"`
+
+	// Messages と IntervalMinutes は画面から保存した定期投稿の文言と間隔で、ConfigSavedAt はそれを保存した時刻。
+	// 保存していないときは空と 0 で、その場合は既定の文言と間隔を使う。オンオフとは独立に更新する。
+	Messages        []string  `json:"messages,omitempty"`
+	IntervalMinutes int       `json:"intervalMinutes,omitempty"`
+	ConfigSavedAt   time.Time `json:"configSavedAt,omitempty"`
+}
+
+// Off はオンオフの項目だけを削除した設定を返す。保存した文言と間隔は残す。
+func (s BotSettings) Off() BotSettings {
+	s.Enabled = false
+	s.VideoID = ""
+	s.EnabledAt = time.Time{}
+	return s
 }
 
 // BotSettingsStore はオンオフの記録の読み書きを抽象化する。

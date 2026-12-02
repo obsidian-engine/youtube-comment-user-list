@@ -82,3 +82,27 @@ func TestBotSettings_GetReturnsStoredValue(t *testing.T) {
 		t.Errorf("GET = %+v", out)
 	}
 }
+
+func TestBotSettings_PutConfigSavesAndRejectsInvalid(t *testing.T) {
+	router, _ := newBotSettingsRouter(t, domain.LiveState{Status: domain.StatusWaiting})
+	put := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/bot-settings/config", bytes.NewReader([]byte(body))))
+		return rec
+	}
+	if rec := put(`{"messages":["a","b","c"],"intervalMinutes":10}`); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if rec := put(`{"messages":[],"intervalMinutes":10}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("0 件の status = %d", rec.Code)
+	}
+	get := httptest.NewRecorder()
+	router.ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/bot-settings", nil))
+	var out usecase.BotSettingsView
+	if err := json.Unmarshal(get.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.IntervalMinutes != 10 || len(out.Messages) != 3 {
+		t.Errorf("GET = %+v", out)
+	}
+}
