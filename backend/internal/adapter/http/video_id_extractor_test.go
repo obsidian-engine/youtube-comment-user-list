@@ -24,6 +24,23 @@ func TestExtractVideoID(t *testing.T) {
 			hasError: false,
 		},
 		{
+			name:     "YouTube Studio のライブ配信ページURL",
+			input:    "https://studio.youtube.com/video/3luRm4Pcbbc/livestreaming",
+			expected: "3luRm4Pcbbc",
+			hasError: false,
+		},
+		{
+			name:     "YouTube Studio の動画ページURL (末尾の画面名なし)",
+			input:    "https://studio.youtube.com/video/3luRm4Pcbbc",
+			expected: "3luRm4Pcbbc",
+			hasError: false,
+		},
+		{
+			name:     "YouTube Studio の動画ページURL (動画IDが不正)",
+			input:    "https://studio.youtube.com/video/short/livestreaming",
+			hasError: true,
+		},
+		{
 			name:     "通常の動画URL",
 			input:    "https://www.youtube.com/watch?v=Qw3tyIFqKrg",
 			expected: "Qw3tyIFqKrg",
