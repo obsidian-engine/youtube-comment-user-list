@@ -22,6 +22,27 @@ const headingStyle: React.CSSProperties = {
   marginBottom: '8px',
 }
 
+const buttonBase: React.CSSProperties = {
+  padding: '7px 14px',
+  fontFamily: 'var(--f-mono)',
+  fontWeight: 600,
+  fontSize: '12px',
+  cursor: 'pointer',
+}
+const primaryButton: React.CSSProperties = {
+  ...buttonBase,
+  background: 'var(--c-ink)',
+  color: '#fff',
+  border: '1px solid var(--c-ink)',
+}
+const outlineButton: React.CSSProperties = {
+  ...buttonBase,
+  background: 'transparent',
+  color: 'var(--c-ink)',
+  border: '1px solid var(--c-ink)',
+}
+const disabledStyle: React.CSSProperties = { opacity: 0.4, cursor: 'not-allowed' }
+
 const INTERVALS = [10, 15, 20, 30, 60]
 const MAX_MESSAGES = 5
 const MAX_MESSAGE_LENGTH = 200
@@ -86,12 +107,13 @@ function ConfigEditor({ messages, intervalMinutes, configError, saved, onSave, o
                 value={m}
                 maxLength={MAX_MESSAGE_LENGTH}
                 onChange={(e) => edit(drafts.map((d, j) => (j === i ? e.target.value : d)))}
-                style={{ width: 'calc(100% - 64px)' }}
+                style={{ width: 'calc(100% - 72px)', padding: '5px 8px', border: '1px solid var(--c-line-strong)' }}
               />{' '}
               <button
                 type="button"
                 aria-label={`文言 ${i + 1} を削除`}
                 disabled={drafts.length <= 1}
+                style={{ ...outlineButton, padding: '5px 10px', ...(drafts.length <= 1 ? disabledStyle : {}) }}
                 onClick={() => edit(drafts.filter((_, j) => j !== i))}
               >
                 削除
@@ -100,12 +122,17 @@ function ConfigEditor({ messages, intervalMinutes, configError, saved, onSave, o
           ))}
         </ol>
         <div style={{ marginTop: '8px', display: 'flex', gap: '8px', alignItems: 'center' }}>
-          <button type="button" disabled={drafts.length >= MAX_MESSAGES} onClick={() => edit([...drafts, ''])}>
+          <button
+            type="button"
+            disabled={drafts.length >= MAX_MESSAGES}
+            style={{ ...outlineButton, ...(drafts.length >= MAX_MESSAGES ? disabledStyle : {}) }}
+            onClick={() => edit([...drafts, ''])}>
             文言を追加
           </button>
           <button
             type="button"
             disabled={!filled}
+            style={{ ...primaryButton, ...(!filled ? disabledStyle : {}) }}
             onClick={() => void onSave(drafts.map((d) => d.trim()), interval)}
           >
             保存
