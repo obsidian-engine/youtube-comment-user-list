@@ -256,3 +256,24 @@ export async function putReplyTarget(channelId: string, enabled: boolean): Promi
   })
   await throwIfError(res)
 }
+
+export type BotSettings = {
+  enabled: boolean
+  live: boolean
+  intervalMinutes: number
+}
+
+export async function getBotSettings(signal?: AbortSignal): Promise<BotSettings> {
+  const res = await fetch(`${BASE}/bot-settings`, { signal })
+  return json<BotSettings>(res)
+}
+
+// 配信中でないのに enabled=true を送ると、backend は 409 を返す
+export async function putBotSettings(enabled: boolean): Promise<BotSettings> {
+  const res = await fetch(`${BASE}/bot-settings`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  })
+  return json<BotSettings>(res)
+}

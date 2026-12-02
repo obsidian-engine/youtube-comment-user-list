@@ -1,0 +1,39 @@
+import { useCallback, useEffect, useState } from 'react'
+import { getBotSettings, putBotSettings } from '../utils/api'
+import type { BotSettings } from '../utils/api'
+
+export function useBotSettings() {
+  const [settings, setSettings] = useState<BotSettings | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    try {
+      setSettings(await getBotSettings())
+    } catch {
+      setError('Bot の設定を読み込めませんでした')
+    }
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  // 画面を先に切り替え、保存に失敗したら元の状態に戻す
+  const toggle = useCallback(async () => {
+    if (!settings) return
+    const before = settings
+    setError(null)
+    setSettings({ ...settings, enabled: !settings.enabled })
+    try {
+      setSettings(await putBotSettings(!before.enabled))
+    } catch {
+      setSettings(before)
+      setError('Bot の設定を保存できませんでした。もう一度試してください')
+      // 配信が終わって保存を断られた場合に備え、配信中かどうかを読み直す。
+      // 読み直しに失敗しても、表示中の保存のエラーは上書きしない
+      getBotSettings().then(setSettings, () => {})
+    }
+  }, [settings])
+
+  return { settings, error, toggle }
+}

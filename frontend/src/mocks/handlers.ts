@@ -12,11 +12,15 @@ type User = {
 let state: 'WAITING' | 'ACTIVE' | 'RESERVED' = 'WAITING'
 let users: User[] = []
 let videoId: string | undefined
+let botEnabled = false
+let botLive = false
 
 export const resetMockState = () => {
   state = 'WAITING'
   users = []
   videoId = undefined
+  botEnabled = false
+  botLive = false
 }
 
 export const handlers = [
@@ -73,6 +77,19 @@ export const handlers = [
     const body = (await request.json()) as { enabled: boolean }
     return HttpResponse.json({ enabled: body.enabled })
   }),
+
+  // 定期投稿 bot の設定
+  http.get('*/bot-settings', () => {
+    return HttpResponse.json({ enabled: botEnabled, live: botLive, intervalMinutes: 20 })
+  }),
+  http.put('*/bot-settings', async ({ request }) => {
+    const body = (await request.json()) as { enabled: boolean }
+    if (body.enabled && !botLive) {
+      return HttpResponse.json({ error: 'not live', message: '配信中ではありません' }, { status: 409 })
+    }
+    botEnabled = body.enabled
+    return HttpResponse.json({ enabled: botEnabled, live: botLive, intervalMinutes: 20 })
+  }),
 ]
 
 export const __mock = {
@@ -87,5 +104,11 @@ export const __mock = {
   },
   set users(v: User[]) {
     users = v
+  },
+  set botEnabled(v: boolean) {
+    botEnabled = v
+  },
+  set botLive(v: boolean) {
+    botLive = v
   },
 }

@@ -3,7 +3,7 @@ import { describe, test, expect, vi } from 'vitest'
 import { Tabs } from '../Tabs'
 import type { TabType } from '../Tabs'
 
-const TABS: TabType[] = ['users', 'comments', 'votes', 'logs', 'history', 'help']
+const TABS: TabType[] = ['users', 'bot', 'comments', 'votes', 'logs', 'history', 'help']
 
 describe('Tabs', () => {
   test('アクティブタブに aria-selected=true が付く', () => {
@@ -19,12 +19,18 @@ describe('Tabs', () => {
     expect(inactiveBtn).toHaveAttribute('tabIndex', '-1')
   })
 
+  test('Bot 設定のタブが名前読み上げの隣にある', () => {
+    render(<Tabs activeTab="users" onTabChange={vi.fn()} />)
+    const labels = screen.getAllByRole('tab').map((t) => t.textContent)
+    expect(labels.slice(0, 2)).toEqual(['名前読み上げ', 'Bot 設定'])
+  })
+
   test('ArrowRight で次のタブに onTabChange が呼ばれる', () => {
     const onChange = vi.fn()
     render(<Tabs activeTab="users" onTabChange={onChange} />)
     const firstTab = screen.getByRole('tab', { name: '名前読み上げ' })
     fireEvent.keyDown(firstTab, { key: 'ArrowRight' })
-    expect(onChange).toHaveBeenCalledWith('comments')
+    expect(onChange).toHaveBeenCalledWith('bot')
   })
 
   test('ArrowLeft で前のタブに wrapping される', () => {
