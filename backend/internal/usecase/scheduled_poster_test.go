@@ -1,0 +1,221 @@
+package usecase
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/adapter/memory"
+	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/domain"
+	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/port"
+)
+
+var jst = mustLoadLocation("Asia/Tokyo")
+
+type scheduleFixture struct {
+	sp     *ScheduledPoster
+	store  *memory.BotSettingsStore
+	poster *fakePoster
+	clock  *mutableClock
+	live   domain.LiveState
+}
+
+// newScheduleFixture は 10:05 (JST) に v1 の配信中でオンにした状態を作る。
+func newScheduleFixture(t *testing.T) *scheduleFixture {
+	t.Helper()
+	f := &scheduleFixture{
+		store:  memory.NewBotSettingsStore(),
+		poster: &fakePoster{},
+		clock:  &mutableClock{t: time.Date(2026, 12, 2, 10, 5, 0, 0, jst)},
+		live:   domain.LiveState{Status: domain.StatusActive, VideoID: "v1", LiveChatID: "chat1"},
+	}
+	paced := NewPacedPoster(f.poster, f.clock, PostSpacing)
+	f.sp = &ScheduledPoster{Store: f.store, Poster: paced, Clock: f.clock}
+	f.sp.OnStatus(context.Background(), f.live)
+	f.enable(t)
+	return f
+}
+
+func (f *scheduleFixture) enable(t *testing.T) {
+	t.Helper()
+	s := port.BotSettings{Enabled: true, VideoID: "v1", EnabledAt: f.clock.Now()}
+	_, ver, _ := f.store.Load(context.Background())
+	if err := f.store.Save(context.Background(), s, ver); err != nil {
+		t.Fatal(err)
+	}
+	f.sp.Apply(s)
+}
+
+func (f *scheduleFixture) tick(at time.Time) {
+	f.clock.mu.Lock()
+	f.clock.t = at
+	f.clock.mu.Unlock()
+	f.sp.OnStatus(context.Background(), f.live)
+}
+
+func TestScheduledPoster_PostsAThenBAtSlot(t *testing.T) {
+	f := newScheduleFixture(t)
+	f.tick(time.Date(2026, 12, 2, 10, 19, 0, 0, jst))
+	if len(f.poster.calls) != 0 {
+		t.Fatalf("予定の時刻より前に投稿した: %v", f.poster.calls)
+	}
+	f.tick(time.Date(2026, 12, 2, 10, 20, 30, 0, jst))
+	f.tick(time.Date(2026, 12, 2, 10, 21, 30, 0, jst))
+	f.tick(time.Date(2026, 12, 2, 10, 22, 30, 0, jst))
+	want := []string{"chat1|" + ScheduledMessageA, "chat1|" + ScheduledMessageB}
+	if len(f.poster.calls) != 2 || f.poster.calls[0] != want[0] || f.poster.calls[1] != want[1] {
+		t.Fatalf("calls = %v, want %v", f.poster.calls, want)
+	}
+}
+
+func TestScheduledPoster_DoesNotPostRightAfterEnable(t *testing.T) {
+	f := newScheduleFixture(t)
+	f.tick(time.Date(2026, 12, 2, 10, 5, 30, 0, jst))
+	if len(f.poster.calls) != 0 {
+		t.Fatalf("オンにした直後に投稿した: %v", f.poster.calls)
+	}
+}
+
+func TestScheduledPoster_WaitsForSpacingBeforeB(t *testing.T) {
+	f := newScheduleFixture(t)
+	f.tick(time.Date(2026, 12, 2, 10, 20, 0, 0, jst))
+	f.tick(time.Date(2026, 12, 2, 10, 20, 5, 0, jst))
+	if len(f.poster.calls) != 1 {
+		t.Fatalf("10 秒たつ前に B を投稿した: %v", f.poster.calls)
+	}
+	f.tick(time.Date(2026, 12, 2, 10, 20, 10, 0, jst))
+	if len(f.poster.calls) != 2 {
+		t.Fatalf("10 秒後に B を投稿しなかった: %v", f.poster.calls)
+	}
+}
+
+func TestScheduledPoster_DisablesWhenLiveEnds(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		next domain.LiveState
+	}{
+		{"配信の終了", domain.LiveState{Status: domain.StatusWaiting, VideoID: "v1"}},
+		{"別の配信", domain.LiveState{Status: domain.StatusActive, VideoID: "v2", LiveChatID: "chat2"}},
+		{"リセット", domain.LiveState{Status: domain.StatusWaiting}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newScheduleFixture(t)
+			f.live = tc.next
+			f.tick(time.Date(2026, 12, 2, 10, 20, 0, 0, jst))
+			s, _, _ := f.store.Load(context.Background())
+			if s.Enabled {
+				t.Fatal("保存先がオンのまま")
+			}
+			if len(f.poster.calls) != 0 {
+				t.Fatalf("投稿した: %v", f.poster.calls)
+			}
+		})
+	}
+}
+
+func TestScheduledPoster_RechecksStoreBeforePosting(t *testing.T) {
+	f := newScheduleFixture(t)
+	_, ver, _ := f.store.Load(context.Background())
+	if err := f.store.Save(context.Background(), port.BotSettings{}, ver); err != nil {
+		t.Fatal(err)
+	}
+	f.tick(time.Date(2026, 12, 2, 10, 20, 0, 0, jst))
+	if len(f.poster.calls) != 0 {
+		t.Fatalf("保存先がオフなのに投稿した: %v", f.poster.calls)
+	}
+}
+
+func TestScheduledPoster_SkipsMissedSlotsAfterRestart(t *testing.T) {
+	f := newScheduleFixture(t)
+	// サーバの作り直しを再現する。保存先はオンのまま、メモリは空。
+	restarted := &ScheduledPoster{Store: f.store, Poster: NewPacedPoster(f.poster, f.clock, PostSpacing), Clock: f.clock}
+	f.sp = restarted
+	f.tick(time.Date(2026, 12, 2, 10, 45, 0, 0, jst))
+	if len(f.poster.calls) != 0 {
+		t.Fatalf("過ぎた回を投稿した: %v", f.poster.calls)
+	}
+	f.tick(time.Date(2026, 12, 2, 11, 0, 0, 0, jst))
+	if len(f.poster.calls) != 1 || f.poster.calls[0] != "chat1|"+ScheduledMessageA {
+		t.Fatalf("次の回で A を投稿しなかった: %v", f.poster.calls)
+	}
+}
+
+func TestScheduledPoster_NoPostWithoutRecord(t *testing.T) {
+	clock := &mutableClock{t: time.Date(2026, 12, 2, 10, 20, 0, 0, jst)}
+	poster := &fakePoster{}
+	sp := &ScheduledPoster{Store: memory.NewBotSettingsStore(), Poster: NewPacedPoster(poster, clock, PostSpacing), Clock: clock}
+	sp.OnStatus(context.Background(), domain.LiveState{Status: domain.StatusActive, VideoID: "v1", LiveChatID: "chat1"})
+	if len(poster.calls) != 0 {
+		t.Fatalf("記録が無いのに投稿した: %v", poster.calls)
+	}
+}
+
+func TestScheduledIntervalAtLeast20Minutes(t *testing.T) {
+	if ScheduledIntervalMinutes < 20 {
+		t.Fatalf("ScheduledIntervalMinutes = %d", ScheduledIntervalMinutes)
+	}
+}
+
+func TestLatestSlot(t *testing.T) {
+	enabledAt := time.Date(2026, 12, 2, 10, 5, 0, 0, jst)
+	cases := []struct {
+		name      string
+		now       time.Time
+		enabledAt time.Time
+		want      time.Time
+	}{
+		{"1 回目の予定の時刻より前は回が無い", time.Date(2026, 12, 2, 10, 19, 59, 0, jst), enabledAt, time.Time{}},
+		{"予定の時刻を過ぎたらその回", time.Date(2026, 12, 2, 10, 20, 0, 0, jst), enabledAt, time.Date(2026, 12, 2, 10, 20, 0, 0, jst)},
+		{"予定の時刻ちょうどにオンにした回は含めない", time.Date(2026, 12, 2, 10, 39, 0, 0, jst), time.Date(2026, 12, 2, 10, 20, 0, 0, jst), time.Time{}},
+		{"2 回分遅れても最新の 1 回だけ", time.Date(2026, 12, 2, 11, 1, 0, 0, jst), enabledAt, time.Date(2026, 12, 2, 11, 0, 0, 0, jst)},
+		{"UTC の時刻を渡しても JST で判定する", time.Date(2026, 12, 2, 1, 41, 0, 0, time.UTC), enabledAt.UTC(), time.Date(2026, 12, 2, 10, 40, 0, 0, jst)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := latestSlot(c.now, c.enabledAt); !got.Equal(c.want) {
+				t.Errorf("latestSlot = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestScheduledPoster_MovesToBAfterAFails(t *testing.T) {
+	f := newScheduleFixture(t)
+	f.poster.failTimes = 1
+	f.tick(time.Date(2026, 12, 2, 10, 20, 30, 0, jst))
+	f.tick(time.Date(2026, 12, 2, 10, 21, 30, 0, jst))
+	f.tick(time.Date(2026, 12, 2, 10, 22, 30, 0, jst))
+	want := []string{"chat1|" + ScheduledMessageA, "chat1|" + ScheduledMessageB}
+	if len(f.poster.calls) != 2 || f.poster.calls[0] != want[0] || f.poster.calls[1] != want[1] {
+		t.Fatalf("calls = %v, want %v (A を再投稿しない)", f.poster.calls, want)
+	}
+}
+
+// botConflictOnceStore は最初の Save だけ ErrConflict を返す。
+type botConflictOnceStore struct {
+	*memory.BotSettingsStore
+	conflicted bool
+}
+
+func (s *botConflictOnceStore) Save(ctx context.Context, b port.BotSettings, ver int64) error {
+	if !s.conflicted {
+		s.conflicted = true
+		return port.ErrConflict
+	}
+	return s.BotSettingsStore.Save(ctx, b, ver)
+}
+
+func TestScheduledPoster_RetriesDisableOnConflict(t *testing.T) {
+	f := newScheduleFixture(t)
+	store := &botConflictOnceStore{BotSettingsStore: f.store}
+	f.sp.Store = store
+	f.live = domain.LiveState{Status: domain.StatusWaiting}
+	f.tick(time.Date(2026, 12, 2, 10, 20, 30, 0, jst))
+	s, _, _ := f.store.Load(context.Background())
+	if !store.conflicted || s.Enabled {
+		t.Fatalf("conflicted = %v, settings = %+v (やり直して保存先をオフにする)", store.conflicted, s)
+	}
+	if len(f.poster.calls) != 0 {
+		t.Fatalf("配信終了後に投稿した: %v", f.poster.calls)
+	}
+}
