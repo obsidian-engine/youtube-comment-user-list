@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { useBotSettings } from '../hooks/useBotSettings'
+import { LoadingButton } from './LoadingButton'
+import { SELECT_CLASS } from '../utils/styles'
 
 // 投稿する分を intervalMinutes から組み立てる (例: 20 なら「毎時 00 分・20 分・40 分」)
 export function formatPostTimes(intervalMinutes: number): string {
@@ -21,27 +23,6 @@ const headingStyle: React.CSSProperties = {
   color: 'var(--c-ink-dim)',
   marginBottom: '8px',
 }
-
-const buttonBase: React.CSSProperties = {
-  padding: '7px 14px',
-  fontFamily: 'var(--f-mono)',
-  fontWeight: 600,
-  fontSize: '12px',
-  cursor: 'pointer',
-}
-const primaryButton: React.CSSProperties = {
-  ...buttonBase,
-  background: 'var(--c-ink)',
-  color: '#fff',
-  border: '1px solid var(--c-ink)',
-}
-const outlineButton: React.CSSProperties = {
-  ...buttonBase,
-  background: 'transparent',
-  color: 'var(--c-ink)',
-  border: '1px solid var(--c-ink)',
-}
-const disabledStyle: React.CSSProperties = { opacity: 0.4, cursor: 'not-allowed' }
 
 const INTERVALS = [10, 15, 20, 30, 60]
 const MAX_MESSAGES = 5
@@ -80,6 +61,7 @@ function ConfigEditor({ messages, intervalMinutes, configError, saved, onSave, o
         <label style={{ fontSize: '13px' }}>
           間隔{' '}
           <select
+            className={SELECT_CLASS}
             value={interval}
             onChange={(e) => {
               onEdit()
@@ -103,40 +85,41 @@ function ConfigEditor({ messages, intervalMinutes, configError, saved, onSave, o
             <li key={i}>
               <input
                 type="text"
+                className="input-rule"
                 aria-label={`文言 ${i + 1}`}
                 value={m}
                 maxLength={MAX_MESSAGE_LENGTH}
                 onChange={(e) => edit(drafts.map((d, j) => (j === i ? e.target.value : d)))}
-                style={{ width: 'calc(100% - 72px)', padding: '5px 8px', border: '1px solid var(--c-line-strong)' }}
+                style={{ width: 'calc(100% - 88px)' }}
               />{' '}
-              <button
-                type="button"
-                aria-label={`文言 ${i + 1} を削除`}
+              <LoadingButton
+                variant="outline"
+                size="sm"
+                ariaLabel={`文言 ${i + 1} を削除`}
                 disabled={drafts.length <= 1}
-                style={{ ...outlineButton, padding: '5px 10px', ...(drafts.length <= 1 ? disabledStyle : {}) }}
                 onClick={() => edit(drafts.filter((_, j) => j !== i))}
               >
                 削除
-              </button>
+              </LoadingButton>
             </li>
           ))}
         </ol>
         <div style={{ marginTop: '8px', display: 'flex', gap: '8px', alignItems: 'center' }}>
-          <button
-            type="button"
+          <LoadingButton
+            variant="outline"
+            ariaLabel="文言を追加"
             disabled={drafts.length >= MAX_MESSAGES}
-            style={{ ...outlineButton, ...(drafts.length >= MAX_MESSAGES ? disabledStyle : {}) }}
-            onClick={() => edit([...drafts, ''])}>
+            onClick={() => edit([...drafts, ''])}
+          >
             文言を追加
-          </button>
-          <button
-            type="button"
+          </LoadingButton>
+          <LoadingButton
+            ariaLabel="保存"
             disabled={!filled}
-            style={{ ...primaryButton, ...(!filled ? disabledStyle : {}) }}
-            onClick={() => void onSave(drafts.map((d) => d.trim()), interval)}
+            onClick={() => onSave(drafts.map((d) => d.trim()), interval)}
           >
             保存
-          </button>
+          </LoadingButton>
           {saved && <span style={{ fontSize: '12px', color: 'var(--c-ink-dim)' }}>保存しました</span>}
         </div>
         {!filled && (
