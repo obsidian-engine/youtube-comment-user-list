@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -44,6 +45,12 @@ func (uc *Pull) Execute(ctx context.Context) (PullOutput, error) {
 
 	// YouTube APIからメッセージを取得（ページトークン対応）
 	items, nextToken, pollMs, skippedCount, isEnded, err := uc.YT.ListLiveChatMessages(ctx, state.LiveChatID, state.NextPageToken)
+	if state.NextPageToken != "" && isInvalidPageToken(err) {
+		// 再起動の前に保存した pageToken は最大 SNAPSHOT_THROTTLE_SEC 前のもので、YouTube が受け付けないことがある
+		// 同じ token で失敗し続けると一覧が増えなくなるため、token を捨てて最新の位置から読み直す
+		logging.Log(ctx, "warn", "PULL", "saved page token rejected, refetching from latest: %v", err)
+		items, nextToken, pollMs, skippedCount, isEnded, err = uc.YT.ListLiveChatMessages(ctx, state.LiveChatID, "")
+	}
 	if err != nil {
 		return PullOutput{}, fmt.Errorf("list_messages: %w", err)
 	}
@@ -168,4 +175,9 @@ func (uc *Pull) Execute(ctx context.Context) (PullOutput, error) {
 	}
 
 	return PullOutput{AddedCount: addedCount, SkippedCount: skippedCount, AutoReset: false, PollingIntervalMillis: pollMs}, nil
+}
+
+func isInvalidPageToken(err error) bool {
+	var apiErr *domain.APIError
+	return errors.As(err, &apiErr) && apiErr.Code == domain.ErrCodeInvalidPageToken
 }

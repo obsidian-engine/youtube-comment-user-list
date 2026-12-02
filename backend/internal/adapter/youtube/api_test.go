@@ -757,3 +757,72 @@ func TestIsTransientError(t *testing.T) {
 		})
 	}
 }
+
+func TestClassifyListError(t *testing.T) {
+	t.Parallel()
+	bad400 := &googleapi.Error{Code: 400, Message: "Bad Request", Errors: []googleapi.ErrorItem{{Reason: "badRequest"}}}
+	tests := []struct {
+		name      string
+		err       error
+		pageToken string
+		wantCode  domain.APIErrorCode // 空なら APIError に変換しない
+	}{
+		{
+			name:      "reason が invalidPageToken の 400 は ErrCodeInvalidPageToken",
+			err:       &googleapi.Error{Code: 400, Message: "Invalid page token", Errors: []googleapi.ErrorItem{{Reason: "invalidPageToken"}}},
+			pageToken: "old",
+			wantCode:  domain.ErrCodeInvalidPageToken,
+		},
+		{
+			name:      "pageToken 付きの呼び出しで reason が分類できない 400 は ErrCodeInvalidPageToken",
+			err:       bad400,
+			pageToken: "old",
+			wantCode:  domain.ErrCodeInvalidPageToken,
+		},
+		{
+			name:      "pageToken が空の 400 は変換しない",
+			err:       bad400,
+			pageToken: "",
+		},
+		{
+			name:      "pageToken 付きでも API_KEY_INVALID の 400 は ErrCodeAuthFailed",
+			err:       &googleapi.Error{Code: 400, Message: "API key not valid", Errors: []googleapi.ErrorItem{{Reason: "API_KEY_INVALID"}}},
+			pageToken: "old",
+			wantCode:  domain.ErrCodeAuthFailed,
+		},
+		{
+			name:      "pageToken 付きでも 403 quotaExceeded は ErrCodeQuotaExceeded",
+			err:       &googleapi.Error{Code: 403, Message: "Quota exceeded", Errors: []googleapi.ErrorItem{{Reason: "quotaExceeded"}}},
+			pageToken: "old",
+			wantCode:  domain.ErrCodeQuotaExceeded,
+		},
+		{
+			name:      "pageToken 付きでも 500 は変換しない",
+			err:       &googleapi.Error{Code: 500, Message: "Internal Server Error"},
+			pageToken: "old",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := classifyListError(tt.err, tt.pageToken)
+			var apiErr *domain.APIError
+			isAPIErr := errors.As(got, &apiErr)
+			if tt.wantCode == "" {
+				if isAPIErr {
+					t.Errorf("classifyListError() = APIError %q, want unconverted", apiErr.Code)
+				}
+				return
+			}
+			if !isAPIErr {
+				t.Fatalf("classifyListError() = %T, want *domain.APIError", got)
+			}
+			if apiErr.Code != tt.wantCode {
+				t.Errorf("APIError.Code = %q, want %q", apiErr.Code, tt.wantCode)
+			}
+			if !errors.Is(got, tt.err) {
+				t.Errorf("wrapped error not preserved")
+			}
+		})
+	}
+}

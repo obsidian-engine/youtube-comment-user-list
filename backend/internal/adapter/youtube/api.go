@@ -38,6 +38,7 @@ var reasonToCode = map[string]domain.APIErrorCode{
 	"liveChatEnded":         domain.ErrCodeLiveChatEnded,
 	"liveChatDisabled":      domain.ErrCodeLiveChatEnded,
 	"liveChatNotActive":     domain.ErrCodeLiveChatEnded,
+	"invalidPageToken":      domain.ErrCodeInvalidPageToken,
 	// API key 不正は HTTP 400 で返ることが手動 e2e で観測済 (reason は大文字)
 	"API_KEY_INVALID": domain.ErrCodeAuthFailed,
 }
@@ -98,6 +99,23 @@ func classifyAPIError(err error) error {
 	}
 
 	return err
+}
+
+// classifyListError は liveChatMessages.list の error を分類し、
+// pageToken を指定した呼び出しで分類できない HTTP 400 を ErrCodeInvalidPageToken として扱う。
+// MEMO: liveChatMessages.list の公式 docs の error 表には無効な pageToken の行が無く、
+// 一般の error 表の 400 invalidPageToken が返る保証が無いため、reason が一致しない 400 も対象にする
+func classifyListError(err error, pageToken string) error {
+	classified := classifyAPIError(err)
+	var apiErr *domain.APIError
+	if errors.As(classified, &apiErr) || pageToken == "" {
+		return classified
+	}
+	var gErr *googleapi.Error
+	if errors.As(err, &gErr) && gErr.Code == 400 {
+		return &domain.APIError{Code: domain.ErrCodeInvalidPageToken, Message: gErr.Message, Wrapped: err}
+	}
+	return classified
 }
 
 // isLiveChatEnded はエラーがライブチャットの終了または無効化を示すかどうかを判定します。
@@ -287,7 +305,7 @@ func (a *API) ListLiveChatMessages(ctx context.Context, liveChatID string, pageT
 			}
 		}
 
-		return nil, "", 0, 0, false, classifyAPIError(err)
+		return nil, "", 0, 0, false, classifyListError(err, pageToken)
 	}
 
 	if response == nil {
