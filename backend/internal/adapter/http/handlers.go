@@ -389,6 +389,25 @@ func NewRouter(h *Handlers, frontendOrigin string, apiKey string) stdhttp.Handle
 		render.JSON(w, r, out)
 	})
 
+	r.Put("/bot-settings/config", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		collector := collectorFromRequest(r)
+		var req struct {
+			Messages        []string `json:"messages"`
+			IntervalMinutes int      `json:"intervalMinutes"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			renderBadRequestWithCollector(w, r, "Invalid JSON", collector)
+			return
+		}
+		out, err := h.BotSettings.SaveConfig(r.Context(), req.Messages, req.IntervalMinutes)
+		if err != nil {
+			log.Printf("[BOT_SETTINGS] SaveConfig error: %v", err)
+			renderUsecaseError(w, r, err, "Failed to save bot message settings", collector, stdhttp.StatusInternalServerError, "internal_error")
+			return
+		}
+		render.JSON(w, r, out)
+	})
+
 	r.Post("/reserve", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		log.Printf("[RESERVE] Processing reserve request")
 		collector := collectorFromRequest(r)

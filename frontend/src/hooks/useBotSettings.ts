@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
-import { getBotSettings, putBotSettings } from '../utils/api'
+import { getBotSettings, putBotConfig, putBotSettings } from '../utils/api'
+import { BackendError } from '../utils/api'
 import type { BotSettings } from '../utils/api'
 
 // liveKey は配信の status と videoId。配信が終わるか切り替わるとサーバ側で自動でオフになるので、変わったら読み直す
 export function useBotSettings(liveKey?: string) {
   const [settings, setSettings] = useState<BotSettings | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [configError, setConfigError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -36,5 +38,18 @@ export function useBotSettings(liveKey?: string) {
     }
   }, [settings])
 
-  return { settings, error, toggle }
+  // 文言と間隔を保存する。成功なら true。失敗したら入力を残したまま、理由を configError に設定する
+  const saveConfig = useCallback(async (messages: string[], intervalMinutes: number) => {
+    setConfigError(null)
+    try {
+      setSettings(await putBotConfig(messages, intervalMinutes))
+      return true
+    } catch (e) {
+      const detail = e instanceof BackendError && e.httpCode === 400 ? `: ${e.message}` : ''
+      setConfigError(`文言と間隔を保存できませんでした${detail}`)
+      return false
+    }
+  }, [])
+
+  return { settings, error, configError, toggle, saveConfig }
 }

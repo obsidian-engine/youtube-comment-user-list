@@ -173,7 +173,7 @@ func TestLatestSlot(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := latestSlot(c.now, c.enabledAt); !got.Equal(c.want) {
+			if got := latestSlot(c.now, c.enabledAt, ScheduledIntervalMinutes); !got.Equal(c.want) {
 				t.Errorf("latestSlot = %v, want %v", got, c.want)
 			}
 		})
@@ -265,4 +265,75 @@ func TestScheduledPoster_ReloadsAfterLoadFailure(t *testing.T) {
 	if len(poster.calls) != 1 || poster.calls[0] != "chat1|"+ScheduledMessageA {
 		t.Fatalf("calls = %v, want A を 1 件", poster.calls)
 	}
+}
+
+func TestLatestSlot_Intervals(t *testing.T) {
+	lower := time.Date(2026, 12, 2, 10, 0, 0, 0, jst)
+	cases := []struct {
+		name     string
+		now      time.Time
+		interval int
+		want     time.Time
+	}{
+		{"10 分間隔", time.Date(2026, 12, 2, 10, 29, 0, 0, jst), 10, time.Date(2026, 12, 2, 10, 20, 0, 0, jst)},
+		{"15 分間隔", time.Date(2026, 12, 2, 10, 44, 0, 0, jst), 15, time.Date(2026, 12, 2, 10, 30, 0, 0, jst)},
+		{"60 分間隔", time.Date(2026, 12, 2, 11, 59, 0, 0, jst), 60, time.Date(2026, 12, 2, 11, 0, 0, 0, jst)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := latestSlot(c.now, lower, c.interval); !got.Equal(c.want) {
+				t.Errorf("latestSlot = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// 保存した内容は、保存した後の最初の回から使う。回の途中で保存しても、その回は変更前の文言で終える。
+func TestScheduledPoster_RoundKeepsOldMessagesAfterSave(t *testing.T) {
+	f := newScheduleFixture(t)
+	f.tick(time.Date(2026, 12, 2, 10, 20, 0, 0, jst)) // A を投稿して回を固定する
+	saveConfig(t, f, []string{"新1", "新2", "新3"}, 20, time.Date(2026, 12, 2, 10, 20, 30, 0, jst))
+	f.tick(time.Date(2026, 12, 2, 10, 21, 0, 0, jst))
+	if got := f.poster.calls; len(got) != 2 || got[1] != "chat1|"+ScheduledMessageB {
+		t.Fatalf("途中の回は変更前の文言で終えるはず: %v", got)
+	}
+	f.tick(time.Date(2026, 12, 2, 10, 40, 0, 0, jst))
+	if got := f.poster.calls; len(got) != 3 || got[2] != "chat1|"+"新1" {
+		t.Fatalf("次の回は新しい文言のはず: %v", got)
+	}
+}
+
+// 保存した時刻以前の予定の時刻は、新しい間隔の回に含めない。
+func TestScheduledPoster_SaveSkipsSlotsBeforeSavedAt(t *testing.T) {
+	f := newScheduleFixture(t)
+	saveConfig(t, f, []string{"新1"}, 10, time.Date(2026, 12, 2, 10, 25, 0, 0, jst))
+	f.tick(time.Date(2026, 12, 2, 10, 26, 0, 0, jst))
+	if len(f.poster.calls) != 0 {
+		t.Fatalf("保存前の回の分を投稿した: %v", f.poster.calls)
+	}
+	f.tick(time.Date(2026, 12, 2, 10, 30, 0, 0, jst))
+	if got := f.poster.calls; len(got) != 1 || got[0] != "chat1|"+"新1" {
+		t.Fatalf("10:30 の回から新しい文言のはず: %v", got)
+	}
+}
+
+// 新しい回が来たら、前の回の未投稿の文言は投稿せず、先頭から始める。
+func TestScheduledPoster_NewRoundDropsRestOfPreviousRound(t *testing.T) {
+	f := newScheduleFixture(t)
+	saveConfig(t, f, []string{"a", "b", "c"}, 10, time.Date(2026, 12, 2, 10, 5, 0, 0, jst))
+	f.tick(time.Date(2026, 12, 2, 10, 10, 0, 0, jst)) // a
+	f.tick(time.Date(2026, 12, 2, 10, 20, 0, 0, jst)) // 新しい回: b を飛ばして a から
+	if got := f.poster.calls; len(got) != 2 || got[1] != "chat1|"+"a" {
+		t.Fatalf("新しい回は先頭の文言から始めるはず: %v", got)
+	}
+}
+
+func saveConfig(t *testing.T, f *scheduleFixture, msgs []string, interval int, at time.Time) {
+	t.Helper()
+	cur, ver, _ := f.store.Load(context.Background())
+	cur.Messages, cur.IntervalMinutes, cur.ConfigSavedAt = msgs, interval, at
+	if err := f.store.Save(context.Background(), cur, ver); err != nil {
+		t.Fatal(err)
+	}
+	f.sp.Apply(cur)
 }
