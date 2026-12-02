@@ -26,6 +26,9 @@ type Config struct {
 	BotClientID     string
 	BotClientSecret string
 	BotRefreshToken string
+	// SnapshotThrottleSec は配信の記録を GCS へ保存する最短の間隔 (秒)。
+	// GCS の書き込みを無料枠 (月 5,000 回) に収めるため 300 秒にしている。停止の前には間隔に関係なく保存する。
+	SnapshotThrottleSec int
 }
 
 // BotConfigured は bot アカウントのログイン許可がそろっているかを返します
@@ -49,6 +52,7 @@ func Load() (*Config, error) {
 		BotClientID:          os.Getenv("BOT_CLIENT_ID"),
 		BotClientSecret:      os.Getenv("BOT_CLIENT_SECRET"),
 		BotRefreshToken:      os.Getenv("BOT_REFRESH_TOKEN"),
+		SnapshotThrottleSec:  getEnvInt("SNAPSHOT_THROTTLE_SEC", 300),
 	}
 
 	if err := config.Validate(); err != nil {

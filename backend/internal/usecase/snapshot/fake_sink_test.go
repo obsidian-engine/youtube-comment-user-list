@@ -15,6 +15,9 @@ type fakeSink struct {
 	saveCount  int
 	forceError error // nil でない場合、Save / SaveCurrent でこのエラーを返す
 	loadError  error // nil でない場合、Load でこのエラーを返す
+	// currentSaveCount は SaveCurrent が成功した回数。currentError は SaveCurrent だけを失敗させる。
+	currentSaveCount int
+	currentError     error
 }
 
 func newFakeSink() *fakeSink {
@@ -65,9 +68,25 @@ func (f *fakeSink) SaveCurrent(_ context.Context, ptr *port.CurrentPointer) erro
 	if f.forceError != nil {
 		return f.forceError
 	}
+	if f.currentError != nil {
+		return f.currentError
+	}
 	cp := *ptr
 	f.current = &cp
+	f.currentSaveCount++
 	return nil
+}
+
+func (f *fakeSink) getCurrentSaveCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.currentSaveCount
+}
+
+func (f *fakeSink) setCurrentError(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.currentError = err
 }
 
 func (f *fakeSink) List(_ context.Context) ([]port.SnapshotSummary, error) {

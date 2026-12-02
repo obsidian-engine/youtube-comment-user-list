@@ -61,7 +61,7 @@ func main() {
 		}
 		defer func() { _ = storageClient.Close() }()
 		sink := gcs.NewSnapshotStore(storageClient, cfg.GCSBucket)
-		coord = snapshot.NewCoordinator(sink, users, comments, state, 60*time.Second)
+		coord = snapshot.NewCoordinator(sink, users, comments, state, time.Duration(cfg.SnapshotThrottleSec)*time.Second)
 		listHistory = &usecase.ListHistorySnapshots{Sink: sink}
 		getHistory = &usecase.GetHistorySnapshot{Sink: sink}
 		replyTargetStore = gcs.NewReplyTargetStore(storageClient, cfg.GCSBucket)

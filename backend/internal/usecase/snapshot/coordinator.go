@@ -56,6 +56,9 @@ type coordinator struct {
 	channelTitle string
 	dirty        bool
 	lastSaved    time.Time
+	// currentVideoID は current.json に最後に書き込んだ videoID。同じ videoID なら current.json の上書きを省き、
+	// GCS の書き込み回数を無料枠 (月 5,000 回) に収める。current.json の SavedAt はどこからも読まれない。
+	currentVideoID string
 	// restoreFailed は直近の RestoreFor が error か、別の動画の snapshot だったため復元しなかったことを表す。
 	// 保存が無い (新しい動画) 場合は失敗に含めない。
 	restoreFailed bool
@@ -130,6 +133,10 @@ func (c *coordinator) Restore(ctx context.Context) error {
 	c.userRepo.LoadFrom(port.UserSnapshot{Users: snap.Users, ProcessedMsgs: snap.ProcessedMsgs})
 	c.commentRepo.LoadFrom(snap.Comments)
 
+	c.mu.Lock()
+	c.currentVideoID = ptr.VideoID
+	c.mu.Unlock()
+
 	if snap.State != nil && c.stateRepo != nil {
 		if err := c.stateRepo.Set(ctx, *snap.State); err != nil {
 			return fmt.Errorf("snapshot: restore state: %w", err)
@@ -187,6 +194,7 @@ func (c *coordinator) Flush(ctx context.Context) error {
 		c.mu.Lock()
 		c.dirty = false
 		c.lastSaved = time.Now()
+		c.currentVideoID = ""
 		c.mu.Unlock()
 		return nil
 	}
@@ -395,15 +403,26 @@ func (c *coordinator) buildSnapshot(sctx saveContext) *port.Snapshot {
 	}
 }
 
-// writeSnapshot は sink に snapshot 本体と current pointer を書き込みます。
+// writeSnapshot は sink に snapshot 本体を書き込み、videoID が変わったときだけ current pointer も書き込みます。
+//
+// 呼び出し規約: saveMu 保持中に呼ぶこと (currentVideoID の読み書きと SaveCurrent の順序を直列化するため)。
 func (c *coordinator) writeSnapshot(ctx context.Context, snap *port.Snapshot, videoID string) error {
 	if err := c.sink.Save(ctx, snap); err != nil {
 		return fmt.Errorf("save snapshot: %w", err)
+	}
+	c.mu.Lock()
+	unchanged := c.currentVideoID == videoID
+	c.mu.Unlock()
+	if unchanged {
+		return nil
 	}
 	ptr := &port.CurrentPointer{VideoID: videoID, SavedAt: time.Now()}
 	if err := c.sink.SaveCurrent(ctx, ptr); err != nil {
 		return fmt.Errorf("save current pointer: %w", err)
 	}
+	c.mu.Lock()
+	c.currentVideoID = videoID
+	c.mu.Unlock()
 	return nil
 }
 
