@@ -54,6 +54,7 @@ func main() {
 	var getHistory *usecase.GetHistorySnapshot
 	var replyTargetStore port.ReplyTargetStore = memory.NewReplyTargetStore()
 	var replyRecordStore port.ReplyRecordStore = memory.NewReplyRecordStore()
+	var botSettingsStore port.BotSettingsStore = memory.NewBotSettingsStore()
 	if cfg.GCSBucket != "" {
 		storageClient, err := storage.NewClient(initCtx)
 		if err != nil {
@@ -66,6 +67,7 @@ func main() {
 		getHistory = &usecase.GetHistorySnapshot{Sink: sink}
 		replyTargetStore = gcs.NewReplyTargetStore(storageClient, cfg.GCSBucket)
 		replyRecordStore = gcs.NewReplyRecordStore(storageClient, cfg.GCSBucket)
+		botSettingsStore = gcs.NewBotSettingsStore(storageClient, cfg.GCSBucket)
 	} else {
 		coord = &snapshot.NopCoordinator{}
 	}
@@ -100,6 +102,14 @@ func main() {
 		Reserve:     ucReserve,
 	}
 
+	// 自動返信と定期投稿は同じ bot アカウントで投稿するので、投稿どうしの間隔を 1 つの部品で管理する。
+	var pacedPoster *usecase.PacedPoster
+	var scheduler *usecase.ScheduledPoster
+	if cfg.BotConfigured() {
+		pacedPoster = usecase.NewPacedPoster(youtube.NewPoster(cfg.BotClientID, cfg.BotClientSecret, cfg.BotRefreshToken), clock, usecase.PostSpacing)
+		scheduler = &usecase.ScheduledPoster{Store: botSettingsStore, Poster: pacedPoster, Clock: clock}
+	}
+
 	h := &ahttp.Handlers{
 		Status:         ucStatus,
 		Pull:           ucPull,
@@ -113,6 +123,8 @@ func main() {
 		GetHistory:     getHistory,
 		StartOrReserve: ucStartOrReserve,
 		ReplyTargets:   &usecase.ReplyTargets{Store: replyTargetStore, Clock: clock},
+		BotSettings:    &usecase.BotSettingsUsecase{Store: botSettingsStore, State: state, Clock: clock, Scheduler: scheduler},
+		Scheduler:      scheduler,
 	}
 	srv := &http.Server{Addr: ":" + cfg.Port, Handler: ahttp.NewRouter(h, cfg.FrontendOrigin, cfg.APIKey)}
 
@@ -125,7 +137,7 @@ func main() {
 	// そろっていなければ判定までを行い、投稿する予定をログに出力する。
 	if cfg.AutoReplyEnabled && cfg.BotConfigured() {
 		queue := usecase.NewReplyQueue(usecase.ReplyQueue{
-			Poster:     youtube.NewPoster(cfg.BotClientID, cfg.BotClientSecret, cfg.BotRefreshToken),
+			Poster:     pacedPoster,
 			State:      state,
 			Targets:    replyTargetStore,
 			Records:    replyRecordStore,

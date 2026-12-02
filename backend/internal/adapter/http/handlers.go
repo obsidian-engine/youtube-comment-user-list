@@ -31,6 +31,8 @@ type Handlers struct {
 	ListHistory    *usecase.ListHistorySnapshots
 	GetHistory     *usecase.GetHistorySnapshot
 	ReplyTargets   *usecase.ReplyTargets
+	BotSettings    *usecase.BotSettingsUsecase
+	Scheduler      *usecase.ScheduledPoster
 }
 
 // channelIDPattern は YouTube のチャンネル ID として受け付ける形式。path に使うので記号を制限する。
@@ -150,6 +152,9 @@ func NewRouter(h *Handlers, frontendOrigin string, apiKey string) stdhttp.Handle
 		}
 
 		log.Printf("[STATUS] Current status: %s, Users: %d", out.Status, out.Count)
+		if h.Scheduler != nil {
+			h.Scheduler.OnStatus(r.Context(), domain.LiveState{Status: out.Status, VideoID: out.VideoID, LiveChatID: out.LiveChatID})
+		}
 		response := StatusResponse{
 			Status:               string(out.Status),
 			Count:                out.Count,
@@ -353,6 +358,35 @@ func NewRouter(h *Handlers, frontendOrigin string, apiKey string) stdhttp.Handle
 			return
 		}
 		render.JSON(w, r, map[string]bool{"enabled": *req.Enabled})
+	})
+
+	r.Get("/bot-settings", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		collector := collectorFromRequest(r)
+		out, err := h.BotSettings.Get(r.Context())
+		if err != nil {
+			log.Printf("[BOT_SETTINGS] Get error: %v", err)
+			renderInternalErrorWithCollector(w, r, "Failed to get bot settings", collector)
+			return
+		}
+		render.JSON(w, r, out)
+	})
+
+	r.Put("/bot-settings", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		collector := collectorFromRequest(r)
+		var req struct {
+			Enabled *bool `json:"enabled"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Enabled == nil {
+			renderBadRequestWithCollector(w, r, "enabled is required", collector)
+			return
+		}
+		out, err := h.BotSettings.Set(r.Context(), *req.Enabled)
+		if err != nil {
+			log.Printf("[BOT_SETTINGS] Set error: %v", err)
+			renderUsecaseError(w, r, err, "Failed to update bot settings", collector, stdhttp.StatusInternalServerError, "internal_error")
+			return
+		}
+		render.JSON(w, r, out)
 	})
 
 	r.Post("/reserve", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {

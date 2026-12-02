@@ -30,6 +30,14 @@ describe('api proxy', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('forwards the bot settings path', async () => {
+    const res = await proxy.fetch(
+      new Request('https://app.example.com/api/proxy?path=bot-settings', { method: 'PUT', body: '{"enabled":true}' }),
+    )
+    expect(res.status).toBe(200)
+    expect(fetchMock.mock.calls[0][0]).toBe('https://backend.example.com/bot-settings')
+  })
+
   it('forwards the query and adds the backend key', async () => {
     const res = await proxy.fetch(
       new Request('https://app.example.com/api/proxy?path=comments&keywords=a%2Cb'),

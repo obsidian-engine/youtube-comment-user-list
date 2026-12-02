@@ -16,6 +16,7 @@ import { CommentList } from './components/CommentTab/CommentList'
 import { LogPanel } from './components/LogPanel'
 import { HelpPanel } from './components/HelpPanel'
 import { HistoryTab } from './components/HistoryTab'
+import { BotSettingsTab } from './components/BotSettingsTab'
 import { PollControls } from './components/PollTab/PollControls'
 import { PollResults } from './components/PollTab/PollResults'
 import { usePollCount, POLL_INTERVAL_SEC } from './hooks/usePollCount'
@@ -204,6 +205,8 @@ export default function App() {
         {activeTab === 'logs' && (
           <LogPanel entries={logEntries.entries} onClear={logEntries.clear} />
         )}
+
+        {activeTab === 'bot' && <BotSettingsTab status={state.status} videoId={state.currentVideoId} />}
 
         {activeTab === 'history' && <HistoryTab />}
 

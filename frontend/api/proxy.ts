@@ -13,6 +13,7 @@ const ALLOWED_PATHS = [
   /^comments$/,
   /^history\/snapshots(\/[A-Za-z0-9_-]+)?$/,
   /^reply-targets(\/[A-Za-z0-9_-]+)?$/,
+  /^bot-settings$/,
 ]
 
 export default {
