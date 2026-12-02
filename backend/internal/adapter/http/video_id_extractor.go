@@ -95,5 +95,13 @@ func extractVideoIDFromURL(parsedURL *url.URL) string {
 		}
 	}
 
+	// 4. YouTube Studio の動画ページ (/video/<id>/livestreaming など)
+	if parsedURL.Host == "studio.youtube.com" && strings.HasPrefix(parsedURL.Path, "/video/") {
+		videoID, _, _ := strings.Cut(strings.TrimPrefix(parsedURL.Path, "/video/"), "/")
+		if isValidVideoID(videoID) {
+			return videoID
+		}
+	}
+
 	return ""
 }
