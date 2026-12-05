@@ -69,7 +69,7 @@ export function useBotSettings(liveKey?: string) {
   // テンプレートの切り替えと削除。テンプレートの枠だけに理由を表示するため、configError と templateError を使わず、
   // 失敗の理由を返す (成功なら null)
   const request = useCallback(async (call: () => Promise<BotSettings>) => {
-    // 切り替えか削除が成功すると、設定の枠に表示中の前の失敗は今の内容と合わなくなるので消す
+    // 切り替えか削除を始めた時点で、表示中の前の失敗を消す。失敗したときは、テンプレートの枠に理由を表示する
     setConfigError(null)
     setTemplateError(null)
     try {
