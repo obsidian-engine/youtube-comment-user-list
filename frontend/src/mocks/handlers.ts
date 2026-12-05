@@ -16,7 +16,8 @@ let videoId: string | undefined
 let botEnabled = false
 let botLive = false
 let botConfig: { intervalMinutes: number; messages: string[] } | null = null
-let botTemplates: BotTemplate[] = []
+// null は一度も登録も削除もしていない状態で、backend と同じく「麻雀配信用」を返す
+let botTemplates: BotTemplate[] | null = null
 
 export const resetMockState = () => {
   state = 'WAITING'
@@ -25,7 +26,7 @@ export const resetMockState = () => {
   botEnabled = false
   botLive = false
   botConfig = null
-  botTemplates = []
+  botTemplates = null
 }
 
 export const handlers = [
@@ -39,13 +40,14 @@ export const handlers = [
   }),
   http.put('*/bot-settings/templates', async ({ request }) => {
     const t = (await request.json()) as BotTemplate
-    const i = botTemplates.findIndex((x) => x.name === t.name)
-    botTemplates = i >= 0 ? botTemplates.map((x, j) => (j === i ? t : x)) : [...botTemplates, t]
+    const cur = botTemplates ?? defaultTemplates()
+    const i = cur.findIndex((x) => x.name === t.name)
+    botTemplates = i >= 0 ? cur.map((x, j) => (j === i ? t : x)) : [...cur, t]
     return HttpResponse.json(botView())
   }),
   http.post('*/bot-settings/templates/delete', async ({ request }) => {
     const { name } = (await request.json()) as { name: string }
-    botTemplates = botTemplates.filter((x) => x.name !== name)
+    botTemplates = (botTemplates ?? defaultTemplates()).filter((x) => x.name !== name)
     return HttpResponse.json(botView())
   }),
 
@@ -117,14 +119,20 @@ export const handlers = [
   }),
 ]
 
+const DEFAULT_MESSAGES = ['段位戦配信につき、コメント前に概要欄をご一読ください👍', '裏で先生に見ていただいてるので、打牌に関するアドバイスや批判等は不要です']
+
+function defaultTemplates(): BotTemplate[] {
+  return [{ name: '麻雀配信用', messages: DEFAULT_MESSAGES, intervalMinutes: 20 }]
+}
+
 function botView() {
   return {
     enabled: botEnabled,
     live: botLive,
     available: true,
     intervalMinutes: botConfig?.intervalMinutes ?? 20,
-    templates: botTemplates,
-    messages: botConfig?.messages ?? ['段位戦配信につき、コメント前に概要欄をご一読ください👍', '裏で先生に見ていただいてるので、打牌に関するアドバイスや批判等は不要です'],
+    templates: botTemplates ?? defaultTemplates(),
+    messages: botConfig?.messages ?? DEFAULT_MESSAGES,
   }
 }
 
