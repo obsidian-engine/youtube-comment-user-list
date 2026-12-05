@@ -3,7 +3,7 @@ import { describe, test, expect } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../mocks/setup'
 import { __mock } from '../../mocks/handlers'
-import { BotSettingsTab, formatPostTimes, postsPerHour } from '../BotSettingsTab'
+import { BotSettingsTab, formatPostTimes, nextPostTime, postsPerHour } from '../BotSettingsTab'
 
 describe('BotSettingsTab', () => {
   test('配信中でないときはチェックボックスを無効にし、理由を表示する', async () => {
@@ -154,26 +154,37 @@ describe('BotSettingsTab', () => {
     expect(screen.getByLabelText('文言 1')).toHaveValue('書き換えた')
   })
 
-  test('今の内容をテンプレートに登録し、後から呼び出せる', async () => {
+  test('今の内容をテンプレートに登録し、1 回押すだけで切り替えられる', async () => {
     render(<BotSettingsTab />)
     await screen.findByRole('checkbox', { name: '定期投稿 bot' })
-    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '麻雀の文言' } })
-    fireEvent.change(screen.getByLabelText('テンプレートの名前'), { target: { value: '麻雀配信用' } })
+    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '雑談の文言' } })
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '30' } })
+    fireEvent.change(screen.getByLabelText('テンプレートの名前'), { target: { value: '雑談用' } })
     fireEvent.click(screen.getByRole('button', { name: '今の内容をテンプレートに登録' }))
-    expect(await screen.findByText('「麻雀配信用」を登録しました')).toBeInTheDocument()
+    expect(await screen.findByText('「雑談用」を登録しました')).toBeInTheDocument()
     // 呼び出す前に、登録した文言そのものを一覧で確かめられる
-    expect(screen.getByRole('list', { name: 'テンプレート 麻雀配信用 の文言' })).toHaveTextContent('麻雀の文言')
+    expect(screen.getByRole('list', { name: 'テンプレート 雑談用 の文言' })).toHaveTextContent('雑談の文言')
 
+    // 入力欄は保存していないので、書きかけの破棄を 1 回確かめてから切り替える
+    const use = screen.getByRole('button', { name: 'テンプレート 雑談用 を使う' })
+    fireEvent.click(use)
+    expect(use).toHaveTextContent('書きかけを破棄して使う')
+    fireEvent.click(use)
+    expect(await screen.findByText(/「雑談用」に切り替えました。次の投稿は \d\d:\d\d です/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'テンプレート 雑談用 を使う' })).toBeDisabled()
+    expect(screen.getByLabelText('文言 1')).toHaveValue('雑談の文言')
+    expect(screen.getByRole('combobox')).toHaveValue('30')
+  })
+
+  test('書きかけが無ければ、確認なしで切り替える', async () => {
+    render(<BotSettingsTab />)
+    await screen.findByRole('checkbox', { name: '定期投稿 bot' })
     fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '別の文言' } })
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: '60' } })
-    fireEvent.click(screen.getByRole('button', { name: 'テンプレート 麻雀配信用 を呼び出す' }))
-    expect(screen.getByLabelText('文言 1')).toHaveValue('麻雀の文言')
-    expect(screen.getByRole('combobox')).toHaveValue('20')
-    expect(screen.getByText(/「麻雀配信用」を読み込みました/)).toBeInTheDocument()
-
-    // 呼び出した後に編集したら、テンプレートのままと誤解しないよう案内を消す
-    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '編集した' } })
-    expect(screen.queryByText(/「麻雀配信用」を読み込みました/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('今はテンプレートに無い内容で投稿しています')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'テンプレート 麻雀配信用 を使う' }))
+    expect(await screen.findByText(/「麻雀配信用」に切り替えました/)).toBeInTheDocument()
+    expect(screen.getByText('● 使用中')).toBeInTheDocument()
   })
 
   test('登録に失敗したら理由を表示する', async () => {
@@ -200,7 +211,7 @@ describe('BotSettingsTab', () => {
     expect(await screen.findByText('登録したテンプレートはありません')).toBeInTheDocument()
   })
 
-  test('同じ名前で登録すると上書きし、削除もできる', async () => {
+  test('同じ名前で登録すると上書きし、削除は 2 回押しで消す', async () => {
     render(<BotSettingsTab />)
     await screen.findByRole('checkbox', { name: '定期投稿 bot' })
     const register = (name: string) => {
@@ -212,8 +223,21 @@ describe('BotSettingsTab', () => {
     register('雑談用')
     await screen.findByText('「雑談用」を今の内容で上書きしました')
     expect(screen.getAllByRole('button', { name: 'テンプレート 雑談用 を削除' })).toHaveLength(1)
-    fireEvent.click(screen.getByRole('button', { name: 'テンプレート 雑談用 を削除' }))
-    expect(await screen.findByText('登録したテンプレートはありません')).toBeInTheDocument()
+    const del = screen.getByRole('button', { name: 'テンプレート 雑談用 を削除' })
+    fireEvent.click(del)
+    expect(del).toHaveTextContent('本当に削除')
+    expect(screen.getByRole('list', { name: 'テンプレート 雑談用 の文言' })).toBeInTheDocument()
+    fireEvent.click(del)
+    expect(await screen.findByText('「雑談用」を削除しました')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'テンプレート 雑談用 の文言' })).not.toBeInTheDocument()
+  })
+
+  test('nextPostTime は日本時間で次の回の時刻を返す', () => {
+    // 2026-12-05 12:07 UTC = 21:07 JST
+    const now = new Date('2026-12-05T12:07:00Z')
+    expect(nextPostTime(20, now)).toBe('21:20')
+    expect(nextPostTime(60, now)).toBe('22:00')
+    expect(nextPostTime(10, new Date('2026-12-05T14:55:00Z'))).toBe('00:00')
   })
 
   test('名前が空のときは登録できない', async () => {

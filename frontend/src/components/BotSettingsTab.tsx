@@ -47,7 +47,6 @@ type EditorProps = {
   templates: BotTemplate[]
   templateError: string | null
   onSaveTemplate: (template: BotTemplate) => Promise<boolean>
-  onDeleteTemplate: (name: string) => Promise<boolean>
 }
 
 function ConfigEditor({
@@ -60,7 +59,6 @@ function ConfigEditor({
   templates,
   templateError,
   onSaveTemplate,
-  onDeleteTemplate,
 }: EditorProps) {
   const [drafts, setDrafts] = useState(messages)
   const [interval, setInterval] = useState(intervalMinutes)
@@ -165,57 +163,7 @@ function ConfigEditor({
       </section>
 
       <section style={sectionStyle}>
-        <h3 style={headingStyle}>テンプレート</h3>
-        {templates.length === 0 ? (
-          <p style={{ fontSize: '12px', color: 'var(--c-ink-dim)' }}>登録したテンプレートはありません</p>
-        ) : (
-          <ul style={{ listStyle: 'none', padding: 0, fontSize: '13px', display: 'grid', gap: '12px' }}>
-            {templates.map((t) => (
-              <li key={t.name} style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div>
-                    {t.name}
-                    <span style={{ marginLeft: '8px', fontSize: '12px', color: 'var(--c-ink-dim)' }}>
-                      {t.intervalMinutes} 分ごと
-                    </span>
-                  </div>
-                  <ol
-                    aria-label={`テンプレート ${t.name} の文言`}
-                    style={{ margin: '4px 0 0', paddingLeft: '20px', fontSize: '12px', color: 'var(--c-ink-dim)', overflowWrap: 'anywhere' }}
-                  >
-                    {t.messages.map((m, i) => (
-                      <li key={i}>{m}</li>
-                    ))}
-                  </ol>
-                </div>
-                <LoadingButton
-                  variant="outline"
-                  size="sm"
-                  ariaLabel={`テンプレート ${t.name} を呼び出す`}
-                  onClick={() => {
-                    edit(t.messages)
-                    setInterval(t.intervalMinutes)
-                    setTemplateNotice(`「${t.name}」を読み込みました。保存すると、この内容で投稿します`)
-                  }}
-                >
-                  呼び出す
-                </LoadingButton>
-                <LoadingButton
-                  variant="outline"
-                  size="sm"
-                  ariaLabel={`テンプレート ${t.name} を削除`}
-                  onClick={async () => {
-                    if (await onDeleteTemplate(t.name)) {
-                      setTemplateNotice(`「${t.name}」を削除しました`)
-                    }
-                  }}
-                >
-                  削除
-                </LoadingButton>
-              </li>
-            ))}
-          </ul>
-        )}
+        <h3 style={headingStyle}>テンプレートに登録</h3>
         <div style={{ marginTop: '8px', display: 'flex', gap: '8px', alignItems: 'center' }}>
           <input
             type="text"
@@ -264,6 +212,136 @@ function ConfigEditor({
   )
 }
 
+// 次に投稿する時刻 (日本時間の HH:MM)。投稿は毎時 0 分から interval 分ごとで、切り替えた後の最初の回から新しい内容になる
+export function nextPostTime(intervalMinutes: number, now: Date): string {
+  const jst = new Date(now.getTime() + 9 * 60 * 60 * 1000)
+  const minutes = jst.getUTCHours() * 60 + jst.getUTCMinutes()
+  const next = (Math.floor(minutes / intervalMinutes) + 1) * intervalMinutes
+  const h = Math.floor(next / 60) % 24
+  return `${String(h).padStart(2, '0')}:${String(next % 60).padStart(2, '0')}`
+}
+
+function sameContent(t: BotTemplate, messages: string[], intervalMinutes: number): boolean {
+  return t.intervalMinutes === intervalMinutes && t.messages.length === messages.length && t.messages.every((m, i) => m === messages[i])
+}
+
+type SwitcherProps = {
+  templates: BotTemplate[]
+  messages: string[]
+  intervalMinutes: number
+  dirty: boolean
+  onApply: (t: BotTemplate) => Promise<boolean>
+  onDelete: (name: string) => Promise<boolean>
+}
+
+// テンプレートを 1 回押すだけで投稿内容を切り替える。押し間違えても、次の投稿時刻までに押し直せば投稿されない
+function TemplateSwitcher({ templates, messages, intervalMinutes, dirty, onApply, onDelete }: SwitcherProps) {
+  const [notice, setNotice] = useState<string | null>(null)
+  // 2 回押しの確認中のテンプレート名。書きかけの破棄の確認と、削除の確認で使う
+  const [confirmApply, setConfirmApply] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  const [applyError, setApplyError] = useState<string | null>(null)
+  const shownError = applyError
+  const active = templates.some((t) => sameContent(t, messages, intervalMinutes))
+
+  const apply = async (t: BotTemplate) => {
+    if (dirty && confirmApply !== t.name) {
+      setConfirmApply(t.name)
+      setConfirmDelete(null)
+      return
+    }
+    setConfirmApply(null)
+    setNotice(null)
+    setApplyError(null)
+    if (await onApply(t)) {
+      setNotice(`「${t.name}」に切り替えました。次の投稿は ${nextPostTime(t.intervalMinutes, new Date())} です`)
+    } else {
+      setApplyError(`「${t.name}」に切り替えできませんでした。もう一度試してください`)
+    }
+  }
+
+  const remove = async (t: BotTemplate) => {
+    if (confirmDelete !== t.name) {
+      setConfirmDelete(t.name)
+      setConfirmApply(null)
+      return
+    }
+    setConfirmDelete(null)
+    setNotice(null)
+    setApplyError(null)
+    if (await onDelete(t.name)) setNotice(`「${t.name}」を削除しました`)
+    else setApplyError(`「${t.name}」を削除できませんでした。もう一度試してください`)
+  }
+
+  return (
+    <section style={sectionStyle}>
+      <h3 style={headingStyle}>テンプレート</h3>
+      {templates.length === 0 ? (
+        <p style={{ fontSize: '12px', color: 'var(--c-ink-dim)' }}>登録したテンプレートはありません</p>
+      ) : (
+        <ul style={{ listStyle: 'none', padding: 0, fontSize: '13px', display: 'grid', gap: '12px' }}>
+          {templates.map((t) => {
+            const inUse = sameContent(t, messages, intervalMinutes)
+            return (
+              <li key={t.name} style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div>
+                    {inUse && <span style={{ marginRight: '6px', fontWeight: 600 }}>● 使用中</span>}
+                    {t.name}
+                    <span style={{ marginLeft: '8px', fontSize: '12px', color: 'var(--c-ink-dim)' }}>
+                      {t.intervalMinutes} 分ごと
+                    </span>
+                  </div>
+                  <ol
+                    aria-label={`テンプレート ${t.name} の文言`}
+                    style={{ margin: '4px 0 0', paddingLeft: '20px', fontSize: '12px', color: 'var(--c-ink-dim)', overflowWrap: 'anywhere' }}
+                  >
+                    {t.messages.map((m, i) => (
+                      <li key={i}>{m}</li>
+                    ))}
+                  </ol>
+                </div>
+                <LoadingButton
+                  size="sm"
+                  ariaLabel={`テンプレート ${t.name} を使う`}
+                  disabled={inUse}
+                  onClick={() => apply(t)}
+                >
+                  {confirmApply === t.name ? '書きかけを破棄して使う' : inUse ? '使用中' : '使う'}
+                </LoadingButton>
+                <LoadingButton
+                  variant="outline"
+                  size="sm"
+                  ariaLabel={`テンプレート ${t.name} を削除`}
+                  onClick={() => remove(t)}
+                >
+                  {confirmDelete === t.name ? '本当に削除' : '削除'}
+                </LoadingButton>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {templates.length > 0 && !active && (
+        <p style={{ marginTop: '8px', fontSize: '12px', color: 'var(--c-ink-dim)' }}>
+          今はテンプレートに無い内容で投稿しています
+        </p>
+      )}
+      {confirmApply && (
+        <p style={{ marginTop: '8px', fontSize: '12px', color: 'var(--c-ink-dim)' }}>
+          入力欄に保存していない変更があります。もう一度押すと、変更を破棄して切り替えます
+        </p>
+      )}
+      {notice && !shownError && <p style={{ marginTop: '8px', fontSize: '12px', color: 'var(--c-ink-dim)' }}>{notice}</p>}
+      {shownError && (
+        <p role="alert" style={{ marginTop: '8px', fontSize: '12px', color: 'var(--c-danger, #c0392b)' }}>
+          {shownError}
+        </p>
+      )}
+    </section>
+  )
+}
+
 type Props = {
   status?: string
   videoId?: string
@@ -273,6 +351,8 @@ export function BotSettingsTab({ status, videoId }: Props) {
   const { settings, error, configError, templateError, toggle, saveConfig, saveTemplate, deleteTemplate } = useBotSettings(`${status ?? ''}|${videoId ?? ''}`)
   // 保存すると表示中の内容が作り直されるので、「保存しました」の表示はここで持つ
   const [saved, setSaved] = useState(false)
+  // 入力欄に保存していない変更があるか。保存や切り替えで入力欄が作り直されたら false に戻る
+  const [dirty, setDirty] = useState(false)
 
   if (!settings) {
     return (
@@ -331,18 +411,40 @@ export function BotSettingsTab({ status, videoId }: Props) {
         )}
       </section>
 
+      <TemplateSwitcher
+        templates={settings.templates ?? []}
+        messages={settings.messages}
+        intervalMinutes={settings.intervalMinutes}
+        dirty={dirty}
+        onApply={async (t) => {
+          const ok = await saveConfig(t.messages, t.intervalMinutes)
+          if (ok) {
+            setDirty(false)
+            setSaved(false)
+          }
+          return ok
+        }}
+        onDelete={deleteTemplate}
+      />
+
       <ConfigEditor
         key={`${settings.intervalMinutes}|${JSON.stringify(settings.messages)}`}
         messages={settings.messages}
         intervalMinutes={settings.intervalMinutes}
         configError={configError}
         saved={saved}
-        onSave={async (m, i) => setSaved(await saveConfig(m, i))}
-        onEdit={() => setSaved(false)}
+        onSave={async (m, i) => {
+          const ok = await saveConfig(m, i)
+          setSaved(ok)
+          if (ok) setDirty(false)
+        }}
+        onEdit={() => {
+          setSaved(false)
+          setDirty(true)
+        }}
         templates={settings.templates ?? []}
         templateError={templateError}
         onSaveTemplate={saveTemplate}
-        onDeleteTemplate={deleteTemplate}
       />
     </div>
   )
