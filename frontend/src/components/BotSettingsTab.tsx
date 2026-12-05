@@ -28,8 +28,31 @@ export function postsPerHour(messageCount: number, intervalMinutes: number): num
 const INTERVALS = [10, 15, 20, 30, 60]
 const MAX_MESSAGES = 5
 const MAX_MESSAGE_LENGTH = 200
-// 1 時間の投稿が 20 件以上になる組み合わせでは、API の 1 日の上限に近づく
-const QUOTA_WARNING_POSTS_PER_HOUR = 20
+// YouTube の API の 1 日の無料枠と消費量 (公式の determine_quota_cost の表の値)。
+// 投稿 1 件で 20、コメントの取得は最短 60 秒ごとに 5 なので、配信中は 1 時間に 300 を消費する
+const DAILY_QUOTA = 10000
+const POST_COST = 20
+const LIST_COST_PER_HOUR = 300
+// 翻訳 bot の投稿 (1 日 100 件が上限) の分と、予備として残す分
+const RESERVED_QUOTA = 100 * POST_COST + 1500
+// 収まる配信の長さがこの時間より短い設定では、注意を表示する
+const QUOTA_WARNING_HOURS = 10
+const QUOTA_EXAMPLES: [number, number][] = [
+  [2, 30],
+  [2, 20],
+  [2, 15],
+  [3, 20],
+  [2, 10],
+  [3, 10],
+  [5, 15],
+  [5, 10],
+]
+
+// 翻訳 bot の分と予備を残したうえで、1 日の無料枠で足りる配信の長さ (時間、小数点以下は切り捨て)
+export function streamHoursWithinQuota(messageCount: number, intervalMinutes: number): number {
+  const perHour = LIST_COST_PER_HOUR + postsPerHour(messageCount, intervalMinutes) * POST_COST
+  return Math.floor((DAILY_QUOTA - RESERVED_QUOTA) / perHour)
+}
 const MAX_TEMPLATES = 20
 const MAX_TEMPLATE_NAME_LENGTH = 30
 const DEFAULT_INTERVAL = 20
@@ -146,7 +169,7 @@ function TemplateEditor({ draft, busy, error, onSave, onCancel }: EditorProps) {
 
   const filled = messages.every((m) => m.trim() !== '')
   const named = name.trim() !== ''
-  const quota = postsPerHour(messages.length, interval) >= QUOTA_WARNING_POSTS_PER_HOUR
+  const hours = streamHoursWithinQuota(messages.length, interval)
 
   return (
     <div style={{ display: 'grid', gap: '12px' }}>
@@ -259,12 +282,10 @@ function TemplateEditor({ draft, busy, error, onSave, onCancel }: EditorProps) {
       </div>
       {!named && <p style={{ ...warnStyle, marginTop: 0 }}>名前を入力してください</p>}
       {!filled && <p style={{ ...warnStyle, marginTop: 0 }}>空の文言は保存できません</p>}
-      {quota && (
-        <p style={{ ...warnStyle, marginTop: 0 }}>
-          この間隔と件数だと 1 時間に {postsPerHour(messages.length, interval)}{' '}
-          件投稿します。長時間の配信では、YouTube の API の 1 日の上限を超えることがあります
-        </p>
-      )}
+      <p style={{ ...(hours < QUOTA_WARNING_HOURS ? warnStyle : noteStyle), marginTop: 0 }}>
+        1 時間に {postsPerHour(messages.length, interval)} 件投稿します。YouTube の API
+        の無料枠で、約 {hours} 時間の配信まで足ります (翻訳 bot の分を残した目安)
+      </p>
       {error && (
         <p role="alert" style={{ ...errorStyle, marginTop: 0 }}>
           {error}
@@ -585,11 +606,7 @@ export function BotSettingsTab({ status, videoId }: Props) {
               </li>
             )
           })}
-          {editing?.key === NEW_KEY && (
-            <li style={rowStyle(false, false)}>
-              {editor(editing)}
-            </li>
-          )}
+          {editing?.key === NEW_KEY && <li style={rowStyle(false, false)}>{editor(editing)}</li>}
         </ul>
 
         {editing?.key !== NEW_KEY && (
@@ -617,6 +634,57 @@ export function BotSettingsTab({ status, videoId }: Props) {
             )}
           </div>
         )}
+
+        <details style={{ marginTop: '16px' }}>
+          <summary style={{ fontSize: '12px', color: 'var(--c-ink-dim)', cursor: 'pointer' }}>
+            設定ごとの目安 (YouTube の API の無料枠で足りる配信の長さ)
+          </summary>
+          <table
+            style={{
+              marginTop: '8px',
+              fontSize: '12px',
+              color: 'var(--c-ink)',
+              borderCollapse: 'collapse',
+            }}
+          >
+            <thead>
+              <tr>
+                {['文言', '間隔', '1 時間の投稿', '足りる配信の長さ'].map((h) => (
+                  <th
+                    key={h}
+                    style={{
+                      textAlign: 'left',
+                      padding: '4px 12px 4px 0',
+                      borderBottom: '1px solid var(--c-line)',
+                    }}
+                  >
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {QUOTA_EXAMPLES.map(([count, minutes]) => {
+                const h = streamHoursWithinQuota(count, minutes)
+                return (
+                  <tr
+                    key={`${count}-${minutes}`}
+                    style={h < QUOTA_WARNING_HOURS ? { color: 'var(--c-error)' } : undefined}
+                  >
+                    <td style={{ padding: '4px 12px 4px 0' }}>{count} 件</td>
+                    <td style={{ padding: '4px 12px 4px 0' }}>{minutes} 分ごと</td>
+                    <td style={{ padding: '4px 12px 4px 0' }}>{postsPerHour(count, minutes)} 件</td>
+                    <td style={{ padding: '4px 12px 4px 0' }}>約 {h} 時間</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          <p style={noteStyle}>
+            翻訳 bot の投稿 (1 日 100 件まで) と予備の分を残した目安です。1 日に 2
+            回配信するときは、合計の時間で確かめてください
+          </p>
+        </details>
 
         {/* 2 回押しの確認と操作の結果は、画面の読み上げでも伝わるように status にする */}
         <div role="status">

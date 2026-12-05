@@ -3,7 +3,13 @@ import { describe, test, expect } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../mocks/setup'
 import { __mock } from '../../mocks/handlers'
-import { BotSettingsTab, formatPostTimes, nextPostTime, postsPerHour } from '../BotSettingsTab'
+import {
+  BotSettingsTab,
+  formatPostTimes,
+  nextPostTime,
+  postsPerHour,
+  streamHoursWithinQuota,
+} from '../BotSettingsTab'
 
 describe('BotSettingsTab', () => {
   test('配信中でないときはチェックボックスを無効にし、理由を表示する', async () => {
@@ -31,11 +37,15 @@ describe('BotSettingsTab', () => {
       http.get('*/bot-settings', () => {
         getCount++
         if (getCount > 1) return new HttpResponse(null, { status: 500 })
-        return HttpResponse.json({ enabled: false, live: true, available: true, intervalMinutes: 20, messages: [] })
+        return HttpResponse.json({
+          enabled: false,
+          live: true,
+          available: true,
+          intervalMinutes: 20,
+          messages: [],
+        })
       }),
-      http.put('*/bot-settings', () =>
-        HttpResponse.json({ error: 'not live' }, { status: 409 }),
-      ),
+      http.put('*/bot-settings', () => HttpResponse.json({ error: 'not live' }, { status: 409 })),
     )
     render(<BotSettingsTab />)
     const box = await screen.findByRole('checkbox', { name: '定期投稿 bot' })
@@ -69,7 +79,13 @@ describe('BotSettingsTab', () => {
   test('bot アカウントが無いときはオンにできない', async () => {
     server.use(
       http.get('*/bot-settings', () =>
-        HttpResponse.json({ enabled: false, live: true, available: false, intervalMinutes: 20, messages: [] }),
+        HttpResponse.json({
+          enabled: false,
+          live: true,
+          available: false,
+          intervalMinutes: 20,
+          messages: [],
+        }),
       ),
     )
     render(<BotSettingsTab />)
@@ -82,7 +98,9 @@ describe('BotSettingsTab', () => {
     __mock.botLive = true
     render(<BotSettingsTab />)
     await screen.findByRole('checkbox', { name: '定期投稿 bot' })
-    expect(screen.getByText('画面を開いていて、名前読み上げの自動更新がオンの間に投稿します')).toBeInTheDocument()
+    expect(
+      screen.getByText('画面を開いていて、名前読み上げの自動更新がオンの間に投稿します'),
+    ).toBeInTheDocument()
     expect(screen.queryByText('配信中だけオンにできます')).not.toBeInTheDocument()
   })
 
@@ -126,7 +144,9 @@ describe('BotSettingsTab', () => {
     await ready()
     expect(screen.getByText('麻雀配信用')).toBeInTheDocument()
     expect(screen.getByText('● 使用中')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'テンプレート 麻雀配信用 を使う' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'テンプレート 麻雀配信用 を使う' }),
+    ).not.toBeInTheDocument()
     expect(screen.queryByLabelText('文言 1')).not.toBeInTheDocument()
   })
 
@@ -135,12 +155,18 @@ describe('BotSettingsTab', () => {
     __mock.botLive = true
     await ready()
     await addTemplate('雑談用', '雑談の文言')
-    expect(screen.getByRole('list', { name: 'テンプレート 雑談用 の文言' })).toHaveTextContent('雑談の文言')
+    expect(screen.getByRole('list', { name: 'テンプレート 雑談用 の文言' })).toHaveTextContent(
+      '雑談の文言',
+    )
     expect(screen.getAllByText('● 使用中')).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'テンプレート 雑談用 を使う' }))
-    expect(await screen.findByText(/「雑談用」に切り替えました。次の投稿は \d\d:\d\d です/)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/「雑談用」に切り替えました。次の投稿は \d\d:\d\d です/),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'テンプレート 雑談用 を使う' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'テンプレート 麻雀配信用 を使う' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'テンプレート 麻雀配信用 を使う' }),
+    ).toBeInTheDocument()
   })
 
   test('bot がオフなら、次の投稿時刻の代わりにオンにした後から投稿すると表示する', async () => {
@@ -148,7 +174,9 @@ describe('BotSettingsTab', () => {
     await addTemplate('雑談用', '雑談の文言')
     fireEvent.click(screen.getByRole('button', { name: 'テンプレート 雑談用 を使う' }))
     expect(
-      await screen.findByText('「雑談用」に切り替えました。bot をオンにした後の回から、この内容で投稿します'),
+      await screen.findByText(
+        '「雑談用」に切り替えました。bot をオンにした後の回から、この内容で投稿します',
+      ),
     ).toBeInTheDocument()
   })
 
@@ -162,8 +190,12 @@ describe('BotSettingsTab', () => {
     fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '雑談の文言 (改)' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(await screen.findByText('「雑談用」を保存しました')).toBeInTheDocument()
-    expect(screen.getByRole('list', { name: 'テンプレート 雑談用 の文言' })).toHaveTextContent('雑談の文言 (改)')
-    expect(screen.queryByRole('list', { name: 'テンプレート 麻雀配信用 の文言' })).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'テンプレート 雑談用 の文言' })).toHaveTextContent(
+      '雑談の文言 (改)',
+    )
+    expect(
+      screen.queryByRole('list', { name: 'テンプレート 麻雀配信用 の文言' }),
+    ).toBeInTheDocument()
     expect(screen.getAllByText('● 使用中')).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'テンプレート 雑談用 を使う' })).toBeInTheDocument()
   })
@@ -177,7 +209,9 @@ describe('BotSettingsTab', () => {
     expect(await screen.findByText(/^「麻雀配信用」を保存しました。/)).toBeInTheDocument()
     // 名前なしの行は表示せず、麻雀配信用が使用中のまま
     expect(screen.queryByText('名前なし')).not.toBeInTheDocument()
-    expect(screen.getByRole('list', { name: 'テンプレート 麻雀配信用 の文言' })).toHaveTextContent('新しい文言')
+    expect(screen.getByRole('list', { name: 'テンプレート 麻雀配信用 の文言' })).toHaveTextContent(
+      '新しい文言',
+    )
     expect(screen.getByText('● 使用中')).toBeInTheDocument()
   })
 
@@ -195,9 +229,13 @@ describe('BotSettingsTab', () => {
     await ready()
     await addTemplate('雑談用', '雑談の文言')
     fireEvent.click(screen.getByRole('button', { name: 'テンプレート 雑談用 を編集' }))
-    fireEvent.change(screen.getByLabelText('テンプレートの名前'), { target: { value: '麻雀配信用' } })
+    fireEvent.change(screen.getByLabelText('テンプレートの名前'), {
+      target: { value: '麻雀配信用' },
+    })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('「麻雀配信用」という名前のテンプレートがすでにあります')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '「麻雀配信用」という名前のテンプレートがすでにあります',
+    )
   })
 
   test('キャンセルすると入力欄を閉じ、テンプレートは変わらない', async () => {
@@ -221,21 +259,42 @@ describe('BotSettingsTab', () => {
     expect(screen.getByRole('button', { name: '文言を追加' })).toBeDisabled()
   })
 
-  test('1 時間の投稿が 20 件以上になるときだけ注意を表示する', async () => {
+  test('無料枠で足りる配信の長さを、設定から計算して表示する', async () => {
+    // (10000 - 2000 - 1500) / (300 + 6 * 20) = 15.4
+    expect(streamHoursWithinQuota(2, 20)).toBe(15)
+    expect(streamHoursWithinQuota(5, 10)).toBe(7)
     await ready()
     fireEvent.click(screen.getByRole('button', { name: 'テンプレートを追加' }))
+    expect(
+      screen.getByText(
+        /1 時間に 3 件投稿します。YouTube の API の無料枠で、約 18 時間の配信まで足ります/,
+      ),
+    ).toBeInTheDocument()
     fireEvent.change(screen.getByRole('combobox'), { target: { value: '10' } })
-    expect(screen.queryByText(/API の 1 日の上限/)).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '文言を追加' }))
-    fireEvent.click(screen.getByRole('button', { name: '文言を追加' }))
-    fireEvent.click(screen.getByRole('button', { name: '文言を追加' }))
-    expect(screen.getByText(/API の 1 日の上限/)).toBeInTheDocument()
+    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: '文言を追加' }))
+    expect(
+      screen.getByText(
+        /1 時間に 30 件投稿します。YouTube の API の無料枠で、約 7 時間の配信まで足ります/,
+      ),
+    ).toBeInTheDocument()
+    // 設定ごとの目安の表
+    expect(
+      screen.getByText('設定ごとの目安 (YouTube の API の無料枠で足りる配信の長さ)'),
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole('row')).toHaveLength(9)
   })
 
   test('保存に失敗したら入力を残し、理由を表示する', async () => {
     server.use(
       http.put('*/bot-settings/templates', () =>
-        HttpResponse.json({ error: 'invalid_argument', message: 'テンプレートは 20 件までです', code: 'invalid_argument' }, { status: 400 }),
+        HttpResponse.json(
+          {
+            error: 'invalid_argument',
+            message: 'テンプレートは 20 件までです',
+            code: 'invalid_argument',
+          },
+          { status: 400 },
+        ),
       ),
     )
     await ready()
@@ -243,14 +302,19 @@ describe('BotSettingsTab', () => {
     fireEvent.change(screen.getByLabelText('テンプレートの名前'), { target: { value: '超過' } })
     fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: 'a' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('テンプレートを保存できませんでした: テンプレートは 20 件までです')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'テンプレートを保存できませんでした: テンプレートは 20 件までです',
+    )
     expect(screen.getByLabelText('文言 1')).toHaveValue('a')
   })
 
   test('切り替えに失敗したら理由を表示する', async () => {
     server.use(
       http.put('*/bot-settings/config', () =>
-        HttpResponse.json({ error: 'invalid_argument', message: '文言が長すぎます', code: 'invalid_argument' }, { status: 400 }),
+        HttpResponse.json(
+          { error: 'invalid_argument', message: '文言が長すぎます', code: 'invalid_argument' },
+          { status: 400 },
+        ),
       ),
     )
     await ready()
@@ -271,13 +335,22 @@ describe('BotSettingsTab', () => {
     expect(screen.getByRole('status')).toHaveTextContent('もう一度押すと「雑談用」を削除します')
     fireEvent.click(del)
     expect(await screen.findByText('「雑談用」を削除しました')).toBeInTheDocument()
-    expect(screen.queryByRole('list', { name: 'テンプレート 雑談用 の文言' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('list', { name: 'テンプレート 雑談用 の文言' }),
+    ).not.toBeInTheDocument()
   })
 
   test('テンプレートに無い内容で投稿中なら「名前なし」の行を表示し、名前を付けて登録できる', async () => {
     server.use(
       http.get('*/bot-settings', () =>
-        HttpResponse.json({ enabled: false, live: false, available: true, intervalMinutes: 15, messages: ['昔の文言'], templates: [] }),
+        HttpResponse.json({
+          enabled: false,
+          live: false,
+          available: true,
+          intervalMinutes: 15,
+          messages: ['昔の文言'],
+          templates: [],
+        }),
       ),
     )
     await ready()
@@ -285,7 +358,9 @@ describe('BotSettingsTab', () => {
     expect(screen.getByRole('list', { name: '投稿中の文言' })).toHaveTextContent('昔の文言')
     fireEvent.click(screen.getByRole('button', { name: '投稿中の内容に名前を付けて登録' }))
     expect(screen.getByLabelText('文言 1')).toHaveValue('昔の文言')
-    fireEvent.change(screen.getByLabelText('テンプレートの名前'), { target: { value: '昔の配信用' } })
+    fireEvent.change(screen.getByLabelText('テンプレートの名前'), {
+      target: { value: '昔の配信用' },
+    })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(await screen.findByText(/^「昔の配信用」を保存しました/)).toBeInTheDocument()
   })
@@ -293,7 +368,13 @@ describe('BotSettingsTab', () => {
   test('古い backend の応答に templates が無くても表示できる', async () => {
     server.use(
       http.get('*/bot-settings', () =>
-        HttpResponse.json({ enabled: false, live: false, available: true, intervalMinutes: 20, messages: ['a'] }),
+        HttpResponse.json({
+          enabled: false,
+          live: false,
+          available: true,
+          intervalMinutes: 20,
+          messages: ['a'],
+        }),
       ),
     )
     await ready()
