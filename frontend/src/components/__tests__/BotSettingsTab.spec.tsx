@@ -305,6 +305,33 @@ describe('BotSettingsTab', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  test('「編集」で投稿を変えずに入力欄へ読み込み、同じ名前で上書きできる', async () => {
+    render(<BotSettingsTab />)
+    await screen.findByRole('checkbox', { name: '定期投稿 bot' })
+    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '雑談の文言' } })
+    fireEvent.change(screen.getByLabelText('テンプレートの名前'), { target: { value: '雑談用' } })
+    fireEvent.click(screen.getByRole('button', { name: '今の内容をテンプレートに登録' }))
+    await screen.findByText('「雑談用」を登録しました')
+    fireEvent.click(screen.getByRole('button', { name: 'テンプレート 雑談用 を編集' }))
+    // 書きかけがあるので、1 回目は確認だけ
+    expect(screen.getByRole('status')).toHaveTextContent('変更を破棄して読み込みます')
+    fireEvent.click(screen.getByRole('button', { name: '書きかけを破棄してテンプレート 雑談用 を編集' }))
+    expect(screen.getByText(/「雑談用」を編集中です/)).toBeInTheDocument()
+    expect(screen.getByLabelText('文言 1')).toHaveValue('雑談の文言')
+    expect(screen.getByLabelText('テンプレートの名前')).toHaveValue('雑談用')
+
+    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '雑談の文言 (改)' } })
+    fireEvent.click(screen.getByRole('button', { name: '今の内容をテンプレートに登録' }))
+    expect(await screen.findByText('「雑談用」を今の内容で上書きしました')).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'テンプレート 雑談用 の文言' })).toHaveTextContent('雑談の文言 (改)')
+    // 投稿中の内容は麻雀配信用のまま
+    expect(screen.getByText('● 使用中')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '編集をやめる' }))
+    expect(screen.queryByText(/を編集中です/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('文言 1')).not.toHaveValue('雑談の文言 (改)')
+  })
+
   test('nextPostTime は日本時間で次の回の時刻を返す', () => {
     // 2026-12-05 12:07 UTC = 21:07 JST
     const now = new Date('2026-12-05T12:07:00Z')

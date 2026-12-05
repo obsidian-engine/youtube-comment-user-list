@@ -126,6 +126,8 @@ type SwitcherProps = {
   // 失敗の理由を返す。成功なら null
   onApply: (t: BotTemplate) => Promise<string | null>
   onDelete: (name: string) => Promise<string | null>
+  // 投稿の内容は変えずに、テンプレートを下の「設定」の入力欄へ読み込む
+  onLoad: (t: BotTemplate) => void
 }
 
 const withReason = (message: string, reason: string) =>
@@ -140,26 +142,46 @@ function TemplateSwitcher({
   enabled,
   onApply,
   onDelete,
+  onLoad,
 }: SwitcherProps) {
   const [notice, setNotice] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   // 2 回押しの確認中のテンプレート名。書きかけの破棄の確認と、削除の確認で使う
   const [confirmApply, setConfirmApply] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  const [confirmLoad, setConfirmLoad] = useState<string | null>(null)
   // 通信中は全部のボタンを無効にし、続けて押した操作の応答の順序が入れ替わらないようにする
   const [busy, setBusy] = useState(false)
   // 書きかけを保存した後は、破棄の確認を表示しない
   const confirmingApply = dirty ? confirmApply : null
+  const confirmingLoad = dirty ? confirmLoad : null
+
+  const load = (t: BotTemplate) => {
+    if (dirty && confirmingLoad !== t.name) {
+      setConfirmLoad(t.name)
+      setConfirmApply(null)
+      setConfirmDelete(null)
+      return
+    }
+    setConfirmLoad(null)
+    setConfirmApply(null)
+    setConfirmDelete(null)
+    setNotice(null)
+    setActionError(null)
+    onLoad(t)
+  }
   const active = templates.some((t) => sameContent(t, messages, intervalMinutes))
 
   const apply = async (t: BotTemplate) => {
     if (dirty && confirmingApply !== t.name) {
       setConfirmApply(t.name)
       setConfirmDelete(null)
+      setConfirmLoad(null)
       return
     }
     setConfirmApply(null)
     setConfirmDelete(null)
+    setConfirmLoad(null)
     setNotice(null)
     setActionError(null)
     setBusy(true)
@@ -178,6 +200,7 @@ function TemplateSwitcher({
     if (confirmDelete !== t.name) {
       setConfirmDelete(t.name)
       setConfirmApply(null)
+      setConfirmLoad(null)
       return
     }
     setConfirmDelete(null)
@@ -274,6 +297,20 @@ function TemplateSwitcher({
                   variant="outline"
                   size="sm"
                   ariaLabel={
+                    confirmingLoad === t.name
+                      ? `書きかけを破棄してテンプレート ${t.name} を編集`
+                      : `テンプレート ${t.name} を編集`
+                  }
+                  disabled={busy}
+                  style={subtleButtonStyle}
+                  onClick={() => load(t)}
+                >
+                  {confirmingLoad === t.name ? '書きかけを破棄して編集' : '編集'}
+                </LoadingButton>
+                <LoadingButton
+                  variant="outline"
+                  size="sm"
+                  ariaLabel={
                     confirmDelete === t.name ? `テンプレート ${t.name} を本当に削除` : `テンプレート ${t.name} を削除`
                   }
                   disabled={busy}
@@ -294,6 +331,9 @@ function TemplateSwitcher({
       <div role="status">
         {confirmingApply && (
           <p style={warnStyle}>入力欄に保存していない変更があります。もう一度押すと、変更を破棄して切り替えます</p>
+        )}
+        {confirmingLoad && (
+          <p style={warnStyle}>入力欄に保存していない変更があります。もう一度押すと、変更を破棄して読み込みます</p>
         )}
         {confirmDelete && <p style={warnStyle}>もう一度押すと「{confirmDelete}」を削除します</p>}
         {notice && !actionError && <p style={successStyle}>{notice}</p>}
@@ -317,6 +357,9 @@ type EditorProps = {
   templates: BotTemplate[]
   templateError: string | null
   onSaveTemplate: (template: BotTemplate) => Promise<boolean>
+  // 「編集」で読み込んだテンプレート。入力欄の初期値にし、名前も登録欄に入力しておく
+  loaded: BotTemplate | null
+  onCancelLoad: () => void
 }
 
 // 間隔と文言は一緒に保存するので、1 つの枠にまとめる。テンプレートへの登録も、この入力欄の内容を使う
@@ -330,10 +373,12 @@ function ConfigEditor({
   templates,
   templateError,
   onSaveTemplate,
+  loaded,
+  onCancelLoad,
 }: EditorProps) {
-  const [drafts, setDrafts] = useState(messages)
-  const [interval, setInterval] = useState(intervalMinutes)
-  const [templateName, setTemplateName] = useState('')
+  const [drafts, setDrafts] = useState(loaded?.messages ?? messages)
+  const [interval, setInterval] = useState(loaded?.intervalMinutes ?? intervalMinutes)
+  const [templateName, setTemplateName] = useState(loaded?.name ?? '')
   const [templateNotice, setTemplateNotice] = useState<string | null>(null)
 
   const filled = drafts.every((m) => m.trim() !== '')
@@ -346,6 +391,28 @@ function ConfigEditor({
 
   return (
     <Card label="SETTINGS" title="設定">
+      {loaded && (
+        <div
+          style={{
+            display: 'flex',
+            gap: '12px',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            marginBottom: '14px',
+            padding: '10px 12px',
+            borderLeft: '3px solid var(--c-accent-2)',
+            background: 'var(--c-bg-3)',
+          }}
+        >
+          <p style={{ flex: 1, fontSize: '13px', color: 'var(--c-ink)' }}>
+            <strong>「{loaded.name}」を編集中です。</strong>
+            「今の内容を登録」で上書きします。「保存」を押すまで、投稿の内容は変わりません
+          </p>
+          <LoadingButton variant="outline" size="sm" ariaLabel="編集をやめる" style={subtleButtonStyle} onClick={onCancelLoad}>
+            編集をやめる
+          </LoadingButton>
+        </div>
+      )}
       <h3 style={subTitleStyle}>投稿する時刻</h3>
       <label style={{ fontSize: '13px', color: 'var(--c-ink)' }}>
         間隔{' '}
@@ -518,6 +585,8 @@ export function BotSettingsTab({ status, videoId }: Props) {
   const [saved, setSaved] = useState(false)
   // 入力欄に保存していない変更があるか。保存や切り替えで入力欄が作り直されたら false にする
   const [dirty, setDirty] = useState(false)
+  // 「編集」で入力欄へ読み込んだテンプレート。seq は同じテンプレートを読み込み直したときにも入力欄を作り直すために使う
+  const [loaded, setLoaded] = useState<{ template: BotTemplate; seq: number } | null>(null)
 
   if (!settings) {
     return (
@@ -588,14 +657,21 @@ export function BotSettingsTab({ status, videoId }: Props) {
           if (reason === null) {
             setDirty(false)
             setSaved(false)
+            setLoaded(null)
           }
           return reason
         }}
         onDelete={deleteTemplate}
+        onLoad={(t) => {
+          setLoaded((prev) => ({ template: t, seq: (prev?.seq ?? 0) + 1 }))
+          setSaved(false)
+          // 投稿中の内容と違うものを読み込んだら、保存していない書きかけとして扱う
+          setDirty(!sameContent(t, settings.messages, settings.intervalMinutes))
+        }}
       />
 
       <ConfigEditor
-        key={`${settings.intervalMinutes}|${JSON.stringify(settings.messages)}`}
+        key={`${settings.intervalMinutes}|${JSON.stringify(settings.messages)}|${loaded?.seq ?? 0}`}
         messages={settings.messages}
         intervalMinutes={settings.intervalMinutes}
         configError={configError}
@@ -603,7 +679,10 @@ export function BotSettingsTab({ status, videoId }: Props) {
         onSave={async (m, i) => {
           const ok = await saveConfig(m, i)
           setSaved(ok)
-          if (ok) setDirty(false)
+          if (ok) {
+            setDirty(false)
+            setLoaded(null)
+          }
         }}
         onEdit={() => {
           setSaved(false)
@@ -612,6 +691,11 @@ export function BotSettingsTab({ status, videoId }: Props) {
         templates={settings.templates ?? []}
         templateError={templateError}
         onSaveTemplate={saveTemplate}
+        loaded={loaded?.template ?? null}
+        onCancelLoad={() => {
+          setLoaded(null)
+          setDirty(false)
+        }}
       />
     </div>
   )
