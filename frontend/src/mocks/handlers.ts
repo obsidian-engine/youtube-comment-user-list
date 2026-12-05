@@ -1,4 +1,5 @@
 import { http, HttpResponse } from 'msw'
+import type { BotTemplate } from '../utils/api'
 
 type User = {
   channelId: string
@@ -15,6 +16,7 @@ let videoId: string | undefined
 let botEnabled = false
 let botLive = false
 let botConfig: { intervalMinutes: number; messages: string[] } | null = null
+let botTemplates: BotTemplate[] = []
 
 export const resetMockState = () => {
   state = 'WAITING'
@@ -23,6 +25,7 @@ export const resetMockState = () => {
   botEnabled = false
   botLive = false
   botConfig = null
+  botTemplates = []
 }
 
 export const handlers = [
@@ -32,6 +35,17 @@ export const handlers = [
       return HttpResponse.json({ error: 'invalid_argument', message: '文言が空です', code: 'invalid_argument' }, { status: 400 })
     }
     botConfig = { intervalMinutes: body.intervalMinutes, messages: body.messages }
+    return HttpResponse.json(botView())
+  }),
+  http.put('*/bot-settings/templates', async ({ request }) => {
+    const t = (await request.json()) as BotTemplate
+    const i = botTemplates.findIndex((x) => x.name === t.name)
+    botTemplates = i >= 0 ? botTemplates.map((x, j) => (j === i ? t : x)) : [...botTemplates, t]
+    return HttpResponse.json(botView())
+  }),
+  http.post('*/bot-settings/templates/delete', async ({ request }) => {
+    const { name } = (await request.json()) as { name: string }
+    botTemplates = botTemplates.filter((x) => x.name !== name)
     return HttpResponse.json(botView())
   }),
 
@@ -109,6 +123,7 @@ function botView() {
     live: botLive,
     available: true,
     intervalMinutes: botConfig?.intervalMinutes ?? 20,
+    templates: botTemplates,
     messages: botConfig?.messages ?? ['段位戦配信につき、コメント前に概要欄をご一読ください👍', '裏で先生に見ていただいてるので、打牌に関するアドバイスや批判等は不要です'],
   }
 }

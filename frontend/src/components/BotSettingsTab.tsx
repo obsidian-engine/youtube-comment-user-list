@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useBotSettings } from '../hooks/useBotSettings'
+import type { BotTemplate } from '../utils/api'
 import { LoadingButton } from './LoadingButton'
 import { SELECT_CLASS } from '../utils/styles'
 
@@ -29,6 +30,8 @@ const MAX_MESSAGES = 5
 const MAX_MESSAGE_LENGTH = 200
 // 1 時間の投稿が 20 件以上になる組み合わせでは、API の 1 日の上限に近づく
 const QUOTA_WARNING_POSTS_PER_HOUR = 20
+const MAX_TEMPLATES = 20
+const MAX_TEMPLATE_NAME_LENGTH = 30
 
 export function postsPerHour(messageCount: number, intervalMinutes: number): number {
   return (messageCount * 60) / intervalMinutes
@@ -41,16 +44,34 @@ type EditorProps = {
   saved: boolean
   onSave: (messages: string[], intervalMinutes: number) => Promise<void>
   onEdit: () => void
+  templates: BotTemplate[]
+  templateError: string | null
+  onSaveTemplate: (template: BotTemplate) => Promise<boolean>
+  onDeleteTemplate: (name: string) => Promise<boolean>
 }
 
-function ConfigEditor({ messages, intervalMinutes, configError, saved, onSave, onEdit }: EditorProps) {
+function ConfigEditor({
+  messages,
+  intervalMinutes,
+  configError,
+  saved,
+  onSave,
+  onEdit,
+  templates,
+  templateError,
+  onSaveTemplate,
+  onDeleteTemplate,
+}: EditorProps) {
   const [drafts, setDrafts] = useState(messages)
   const [interval, setInterval] = useState(intervalMinutes)
+  const [templateName, setTemplateName] = useState('')
+  const [templateNotice, setTemplateNotice] = useState<string | null>(null)
 
   const filled = drafts.every((m) => m.trim() !== '')
   const quota = postsPerHour(drafts.length, interval) >= QUOTA_WARNING_POSTS_PER_HOUR
   const edit = (next: string[]) => {
     onEdit()
+    setTemplateNotice(null)
     setDrafts(next)
   }
 
@@ -65,6 +86,7 @@ function ConfigEditor({ messages, intervalMinutes, configError, saved, onSave, o
             value={interval}
             onChange={(e) => {
               onEdit()
+              setTemplateNotice(null)
               setInterval(Number(e.target.value))
             }}
           >
@@ -141,6 +163,93 @@ function ConfigEditor({ messages, intervalMinutes, configError, saved, onSave, o
           保存した後の最初の回から、新しい内容で投稿します
         </p>
       </section>
+
+      <section style={sectionStyle}>
+        <h3 style={headingStyle}>テンプレート</h3>
+        {templates.length === 0 ? (
+          <p style={{ fontSize: '12px', color: 'var(--c-ink-dim)' }}>登録したテンプレートはありません</p>
+        ) : (
+          <ul style={{ listStyle: 'none', padding: 0, fontSize: '13px', display: 'grid', gap: '6px' }}>
+            {templates.map((t) => (
+              <li key={t.name} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <span style={{ flex: 1 }}>
+                  {t.name}
+                  <span style={{ marginLeft: '8px', fontSize: '12px', color: 'var(--c-ink-dim)' }}>
+                    {t.messages.length} 件・{t.intervalMinutes} 分
+                  </span>
+                </span>
+                <LoadingButton
+                  variant="outline"
+                  size="sm"
+                  ariaLabel={`テンプレート ${t.name} を呼び出す`}
+                  onClick={() => {
+                    edit(t.messages)
+                    setInterval(t.intervalMinutes)
+                    setTemplateNotice(`「${t.name}」を読み込みました。保存すると、この内容で投稿します`)
+                  }}
+                >
+                  呼び出す
+                </LoadingButton>
+                <LoadingButton
+                  variant="outline"
+                  size="sm"
+                  ariaLabel={`テンプレート ${t.name} を削除`}
+                  onClick={async () => {
+                    if (await onDeleteTemplate(t.name)) {
+                      setTemplateNotice(`「${t.name}」を削除しました`)
+                    }
+                  }}
+                >
+                  削除
+                </LoadingButton>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div style={{ marginTop: '8px', display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <input
+            type="text"
+            className="input-rule"
+            aria-label="テンプレートの名前"
+            placeholder="名前 (例: 麻雀配信用)"
+            value={templateName}
+            maxLength={MAX_TEMPLATE_NAME_LENGTH}
+            onChange={(e) => setTemplateName(e.target.value)}
+            style={{ flex: 1 }}
+          />
+          <LoadingButton
+            variant="outline"
+            ariaLabel="今の内容をテンプレートに登録"
+            disabled={
+              !filled ||
+              templateName.trim() === '' ||
+              (templates.length >= MAX_TEMPLATES && !templates.some((t) => t.name === templateName.trim()))
+            }
+            onClick={async () => {
+              const name = templateName.trim()
+              const entry = { name, messages: drafts.map((d) => d.trim()), intervalMinutes: interval }
+              const exists = templates.some((t) => t.name === name)
+              if (await onSaveTemplate(entry)) {
+                setTemplateName('')
+                setTemplateNotice(exists ? `「${name}」を今の内容で上書きしました` : `「${name}」を登録しました`)
+              }
+            }}
+          >
+            今の内容を登録
+          </LoadingButton>
+        </div>
+        <p style={{ marginTop: '8px', fontSize: '12px', color: 'var(--c-ink-dim)' }}>
+          入力欄の文言と間隔を登録します。同じ名前で登録すると上書きします
+        </p>
+        {templateNotice && !templateError && (
+          <p style={{ marginTop: '8px', fontSize: '12px', color: 'var(--c-ink-dim)' }}>{templateNotice}</p>
+        )}
+        {templateError && (
+          <p role="alert" style={{ marginTop: '8px', fontSize: '12px', color: 'var(--c-danger, #c0392b)' }}>
+            {templateError}
+          </p>
+        )}
+      </section>
     </>
   )
 }
@@ -151,7 +260,7 @@ type Props = {
 }
 
 export function BotSettingsTab({ status, videoId }: Props) {
-  const { settings, error, configError, toggle, saveConfig } = useBotSettings(`${status ?? ''}|${videoId ?? ''}`)
+  const { settings, error, configError, templateError, toggle, saveConfig, saveTemplate, deleteTemplate } = useBotSettings(`${status ?? ''}|${videoId ?? ''}`)
   // 保存すると表示中の内容が作り直されるので、「保存しました」の表示はここで持つ
   const [saved, setSaved] = useState(false)
 
@@ -220,6 +329,10 @@ export function BotSettingsTab({ status, videoId }: Props) {
         saved={saved}
         onSave={async (m, i) => setSaved(await saveConfig(m, i))}
         onEdit={() => setSaved(false)}
+        templates={settings.templates ?? []}
+        templateError={templateError}
+        onSaveTemplate={saveTemplate}
+        onDeleteTemplate={deleteTemplate}
       />
     </div>
   )

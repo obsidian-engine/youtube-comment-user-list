@@ -17,6 +17,18 @@ type BotSettings struct {
 	Messages        []string  `json:"messages,omitempty"`
 	IntervalMinutes int       `json:"intervalMinutes,omitempty"`
 	ConfigSavedAt   time.Time `json:"configSavedAt,omitempty"`
+
+	// Templates は名前を付けて登録した文言と間隔のセット (例: 麻雀配信用)。呼び出すと画面の入力欄へ読み込む。
+	// nil は一度も登録も削除もしていない状態で、初期のテンプレートを使う。全部削除した状態は空の一覧で保存し、
+	// 初期のテンプレートを再び表示しないよう、omitempty を指定しない。
+	Templates []BotTemplate `json:"templates"`
+}
+
+// BotTemplate は名前を付けて登録した定期投稿の文言と間隔。
+type BotTemplate struct {
+	Name            string   `json:"name"`
+	Messages        []string `json:"messages"`
+	IntervalMinutes int      `json:"intervalMinutes"`
 }
 
 // Off はオンオフの項目だけを削除した設定を返す。保存した文言と間隔は残す。

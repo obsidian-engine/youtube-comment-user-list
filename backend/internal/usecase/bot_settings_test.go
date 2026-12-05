@@ -3,6 +3,8 @@ package usecase
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -167,5 +169,103 @@ func TestSet_OffKeepsSavedConfig(t *testing.T) {
 	s, _, _ := store.Load(ctx)
 	if s.Enabled || s.VideoID != "" || len(s.Messages) != 1 || s.IntervalMinutes != 30 || s.ConfigSavedAt.IsZero() {
 		t.Fatalf("オフにしたら文言と間隔は残すはず: %+v", s)
+	}
+}
+
+func TestSaveTemplate_SavesOverwritesAndKeepsConfig(t *testing.T) {
+	uc, store := newBotSettingsFixture(t, domain.LiveState{Status: domain.StatusActive, VideoID: "v1"})
+	ctx := context.Background()
+	if _, err := uc.SaveConfig(ctx, []string{"今の文言"}, 30); err != nil {
+		t.Fatal(err)
+	}
+	out, err := uc.SaveTemplate(ctx, port.BotTemplate{Name: " 麻雀配信用 ", Messages: []string{" 一 ", "二"}, IntervalMinutes: 20})
+	if err != nil || len(out.Templates) != 1 || out.Templates[0].Name != "麻雀配信用" || out.Templates[0].Messages[0] != "一" {
+		// 初期のテンプレートと同じ名前なので、追加でなく上書きになる
+		t.Fatalf("out=%+v err=%v", out, err)
+	}
+	if _, err := uc.SaveTemplate(ctx, port.BotTemplate{Name: "雑談用", Messages: []string{"a"}, IntervalMinutes: 10}); err != nil {
+		t.Fatal(err)
+	}
+	out, err = uc.SaveTemplate(ctx, port.BotTemplate{Name: "麻雀配信用", Messages: []string{"上書き"}, IntervalMinutes: 60})
+	if err != nil || len(out.Templates) != 2 || out.Templates[0].Messages[0] != "上書き" || out.Templates[0].IntervalMinutes != 60 {
+		t.Fatalf("同じ名前は同じ位置で上書きするはず: out=%+v err=%v", out, err)
+	}
+	s, _, _ := store.Load(ctx)
+	if len(s.Messages) != 1 || s.Messages[0] != "今の文言" || s.IntervalMinutes != 30 {
+		t.Fatalf("テンプレートの保存で今の文言と間隔を変えてはいけない: %+v", s)
+	}
+}
+
+func TestDeleteTemplate_KeepsOthers(t *testing.T) {
+	uc, _ := newBotSettingsFixture(t, domain.LiveState{Status: domain.StatusActive, VideoID: "v1"})
+	ctx := context.Background()
+	if _, err := uc.DeleteTemplate(ctx, DefaultBotTemplateName); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"A", "B"} {
+		if _, err := uc.SaveTemplate(ctx, port.BotTemplate{Name: n, Messages: []string{"a"}, IntervalMinutes: 20}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 2 つの削除を続けて送っても、先に消した A が戻らない (一覧をまるごと送る方式だと戻っていた)
+	if _, err := uc.DeleteTemplate(ctx, "A"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := uc.DeleteTemplate(ctx, " B ")
+	if err != nil || out.Templates == nil || len(out.Templates) != 0 {
+		t.Fatalf("全部削除したら空の一覧を返すはず: out=%+v err=%v", out, err)
+	}
+	// 保存先から読み直しても、初期のテンプレートが再び表示されない
+	if out, _ := uc.Get(ctx); len(out.Templates) != 0 {
+		t.Fatalf("全部削除した後に初期のテンプレートが戻った: %+v", out.Templates)
+	}
+}
+
+func TestGet_ShowsDefaultTemplateBeforeAnyChange(t *testing.T) {
+	uc, _ := newBotSettingsFixture(t, domain.LiveState{Status: domain.StatusActive, VideoID: "v1"})
+	out, err := uc.Get(context.Background())
+	if err != nil || len(out.Templates) != 1 || out.Templates[0].Name != DefaultBotTemplateName ||
+		out.Templates[0].Messages[0] != ScheduledMessageA || out.Templates[0].IntervalMinutes != ScheduledIntervalMinutes {
+		t.Fatalf("out=%+v err=%v", out.Templates, err)
+	}
+}
+
+func TestSaveTemplate_RejectsInvalid(t *testing.T) {
+	uc, store := newBotSettingsFixture(t, domain.LiveState{Status: domain.StatusActive, VideoID: "v1"})
+	cases := map[string]port.BotTemplate{
+		"名前が空":  {Name: "  ", Messages: []string{"a"}, IntervalMinutes: 20},
+		"名前が長い": {Name: strings.Repeat("あ", MaxBotTemplateNameRunes+1), Messages: []string{"a"}, IntervalMinutes: 20},
+		"文言が空":  {Name: "x", Messages: []string{" "}, IntervalMinutes: 20},
+		"間隔が不正": {Name: "x", Messages: []string{"a"}, IntervalMinutes: 25},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := uc.SaveTemplate(context.Background(), c)
+			var apiErr *domain.APIError
+			if !errors.As(err, &apiErr) || apiErr.Code != domain.ErrCodeInvalidArgument {
+				t.Fatalf("err = %v, want invalid_argument", err)
+			}
+		})
+	}
+	if _, ver, _ := store.Load(context.Background()); ver != 0 {
+		t.Fatal("検証に失敗したのに保存した")
+	}
+}
+
+func TestSaveTemplate_RejectsOverLimitButAllowsOverwrite(t *testing.T) {
+	uc, _ := newBotSettingsFixture(t, domain.LiveState{Status: domain.StatusActive, VideoID: "v1"})
+	ctx := context.Background()
+	for i := range MaxBotTemplates - 1 { // 初期のテンプレートが 1 件ある
+		if _, err := uc.SaveTemplate(ctx, port.BotTemplate{Name: fmt.Sprintf("t%d", i), Messages: []string{"a"}, IntervalMinutes: 20}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := uc.SaveTemplate(ctx, port.BotTemplate{Name: "超過", Messages: []string{"a"}, IntervalMinutes: 20})
+	var apiErr *domain.APIError
+	if !errors.As(err, &apiErr) || apiErr.Code != domain.ErrCodeInvalidArgument {
+		t.Fatalf("上限を超える登録は invalid_argument のはず: %v", err)
+	}
+	if _, err := uc.SaveTemplate(ctx, port.BotTemplate{Name: "t0", Messages: []string{"b"}, IntervalMinutes: 20}); err != nil {
+		t.Fatalf("上限でも上書きはできるはず: %v", err)
 	}
 }

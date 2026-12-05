@@ -264,6 +264,15 @@ export type BotSettings = {
   available: boolean
   intervalMinutes: number
   messages: string[]
+  // 名前を付けて登録した文言と間隔のセット (例: 麻雀配信用)。
+  // 画面と backend は別々に deploy されるので、古い backend の応答には無い
+  templates?: BotTemplate[]
+}
+
+export type BotTemplate = {
+  name: string
+  messages: string[]
+  intervalMinutes: number
 }
 
 export async function getBotSettings(signal?: AbortSignal): Promise<BotSettings> {
@@ -287,6 +296,26 @@ export async function putBotConfig(messages: string[], intervalMinutes: number):
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ messages, intervalMinutes }),
+  })
+  return json<BotSettings>(res)
+}
+
+// テンプレートを 1 件登録する。同じ名前があれば上書きする。オンオフと今の文言・間隔は変わらない
+export async function putBotTemplate(template: BotTemplate): Promise<BotSettings> {
+  const res = await fetch(`${BASE}/bot-settings/templates`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(template),
+  })
+  return json<BotSettings>(res)
+}
+
+// 名前が一致するテンプレートを削除する
+export async function deleteBotTemplate(name: string): Promise<BotSettings> {
+  const res = await fetch(`${BASE}/bot-settings/templates/delete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
   })
   return json<BotSettings>(res)
 }

@@ -408,6 +408,41 @@ func NewRouter(h *Handlers, frontendOrigin string, apiKey string) stdhttp.Handle
 		render.JSON(w, r, out)
 	})
 
+	r.Put("/bot-settings/templates", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		collector := collectorFromRequest(r)
+		var req port.BotTemplate
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			renderBadRequestWithCollector(w, r, "Invalid JSON", collector)
+			return
+		}
+		out, err := h.BotSettings.SaveTemplate(r.Context(), req)
+		if err != nil {
+			log.Printf("[BOT_SETTINGS] SaveTemplate error: %v", err)
+			renderUsecaseError(w, r, err, "Failed to save bot template", collector, stdhttp.StatusInternalServerError, "internal_error")
+			return
+		}
+		render.JSON(w, r, out)
+	})
+
+	// 名前には日本語や記号が入るので、path でなく body で受け取る
+	r.Post("/bot-settings/templates/delete", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		collector := collectorFromRequest(r)
+		var req struct {
+			Name string `json:"name"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
+			renderBadRequestWithCollector(w, r, "name is required", collector)
+			return
+		}
+		out, err := h.BotSettings.DeleteTemplate(r.Context(), req.Name)
+		if err != nil {
+			log.Printf("[BOT_SETTINGS] DeleteTemplate error: %v", err)
+			renderUsecaseError(w, r, err, "Failed to delete bot template", collector, stdhttp.StatusInternalServerError, "internal_error")
+			return
+		}
+		render.JSON(w, r, out)
+	})
+
 	r.Post("/reserve", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		log.Printf("[RESERVE] Processing reserve request")
 		collector := collectorFromRequest(r)

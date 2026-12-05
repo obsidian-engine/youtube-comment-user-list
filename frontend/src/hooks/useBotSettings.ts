@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
-import { getBotSettings, putBotConfig, putBotSettings } from '../utils/api'
+import { getBotSettings, putBotConfig, putBotSettings, putBotTemplate, deleteBotTemplate } from '../utils/api'
 import { BackendError } from '../utils/api'
-import type { BotSettings } from '../utils/api'
+import type { BotSettings, BotTemplate } from '../utils/api'
 
 // liveKey は配信の status と videoId。配信が終わるか切り替わるとサーバ側で自動でオフになるので、変わったら読み直す
 export function useBotSettings(liveKey?: string) {
   const [settings, setSettings] = useState<BotSettings | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [configError, setConfigError] = useState<string | null>(null)
+  const [templateError, setTemplateError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -51,5 +52,20 @@ export function useBotSettings(liveKey?: string) {
     }
   }, [])
 
-  return { settings, error, configError, toggle, saveConfig }
+  // テンプレートの登録と削除。成功なら true。失敗したら理由を templateError に設定する
+  const changeTemplate = useCallback(async (request: () => Promise<BotSettings>, action: string) => {
+    setTemplateError(null)
+    try {
+      setSettings(await request())
+      return true
+    } catch (e) {
+      const detail = e instanceof BackendError && e.httpCode === 400 ? `: ${e.message}` : ''
+      setTemplateError(`テンプレートを${action}できませんでした${detail}`)
+      return false
+    }
+  }, [])
+  const saveTemplate = useCallback((t: BotTemplate) => changeTemplate(() => putBotTemplate(t), '登録'), [changeTemplate])
+  const deleteTemplate = useCallback((name: string) => changeTemplate(() => deleteBotTemplate(name), '削除'), [changeTemplate])
+
+  return { settings, error, configError, templateError, toggle, saveConfig, saveTemplate, deleteTemplate }
 }
