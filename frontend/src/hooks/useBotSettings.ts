@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { getBotSettings, putBotConfig, putBotSettings, putBotTemplate, deleteBotTemplate } from '../utils/api'
+import {
+  getBotSettings,
+  putBotConfig,
+  putBotSettings,
+  putBotTemplate,
+  deleteBotTemplate,
+} from '../utils/api'
 import { BackendError } from '../utils/api'
 import type { BotSettings, BotTemplate } from '../utils/api'
 
@@ -7,8 +13,6 @@ import type { BotSettings, BotTemplate } from '../utils/api'
 export function useBotSettings(liveKey?: string) {
   const [settings, setSettings] = useState<BotSettings | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [configError, setConfigError] = useState<string | null>(null)
-  const [templateError, setTemplateError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -39,39 +43,9 @@ export function useBotSettings(liveKey?: string) {
     }
   }, [settings])
 
-  // 文言と間隔を保存する。成功なら true。失敗したら入力を残したまま、理由を configError に設定する
-  const saveConfig = useCallback(async (messages: string[], intervalMinutes: number) => {
-    setConfigError(null)
-    try {
-      setSettings(await putBotConfig(messages, intervalMinutes))
-      return true
-    } catch (e) {
-      const detail = e instanceof BackendError && e.httpCode === 400 ? `: ${e.message}` : ''
-      setConfigError(`文言と間隔を保存できませんでした${detail}`)
-      return false
-    }
-  }, [])
-
-  // テンプレートの登録。成功なら true。失敗したら理由を templateError に設定する
-  const changeTemplate = useCallback(async (request: () => Promise<BotSettings>, action: string) => {
-    setTemplateError(null)
-    try {
-      setSettings(await request())
-      return true
-    } catch (e) {
-      const detail = e instanceof BackendError && e.httpCode === 400 ? `: ${e.message}` : ''
-      setTemplateError(`テンプレートを${action}できませんでした${detail}`)
-      return false
-    }
-  }, [])
-  const saveTemplate = useCallback((t: BotTemplate) => changeTemplate(() => putBotTemplate(t), '登録'), [changeTemplate])
-
-  // テンプレートの切り替えと削除。テンプレートの枠だけに理由を表示するため、configError と templateError を使わず、
-  // 失敗の理由を返す (成功なら null)
+  // テンプレートの保存・削除と、投稿の内容の切り替え。失敗の理由を返す (成功なら null)。
+  // 理由は操作した行の近くに表示するので、hook では保持しない
   const request = useCallback(async (call: () => Promise<BotSettings>) => {
-    // 切り替えか削除を始めた時点で、表示中の前の失敗を消す。失敗したときは、テンプレートの枠に理由を表示する
-    setConfigError(null)
-    setTemplateError(null)
     try {
       setSettings(await call())
       return null
@@ -79,8 +53,15 @@ export function useBotSettings(liveKey?: string) {
       return e instanceof BackendError && e.httpCode === 400 ? e.message : ''
     }
   }, [])
-  const applyTemplate = useCallback((t: BotTemplate) => request(() => putBotConfig(t.messages, t.intervalMinutes)), [request])
-  const deleteTemplate = useCallback((name: string) => request(() => deleteBotTemplate(name)), [request])
+  const applyTemplate = useCallback(
+    (t: BotTemplate) => request(() => putBotConfig(t.messages, t.intervalMinutes)),
+    [request],
+  )
+  const putTemplate = useCallback((t: BotTemplate) => request(() => putBotTemplate(t)), [request])
+  const deleteTemplate = useCallback(
+    (name: string) => request(() => deleteBotTemplate(name)),
+    [request],
+  )
 
-  return { settings, error, configError, templateError, toggle, saveConfig, saveTemplate, applyTemplate, deleteTemplate }
+  return { settings, error, toggle, applyTemplate, putTemplate, deleteTemplate }
 }
