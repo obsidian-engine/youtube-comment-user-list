@@ -135,7 +135,7 @@ func (u *BotSettingsUsecase) changeTemplates(ctx context.Context, change func([]
 		return BotSettingsView{}, err
 	}
 	next, err := u.updateE(ctx, func(cur port.BotSettings) (port.BotSettings, error) {
-		t, err := change(cur.Templates)
+		t, err := change(templatesOrDefault(cur.Templates))
 		if err != nil {
 			return port.BotSettings{}, err
 		}
@@ -227,14 +227,22 @@ func (u *BotSettingsUsecase) view(s port.BotSettings, st domain.LiveState) BotSe
 		Available:       u.Scheduler != nil,
 		IntervalMinutes: scheduleInterval(s),
 		Messages:        scheduleMessages(s),
-		Templates:       templatesOrEmpty(s.Templates),
+		Templates:       templatesOrDefault(s.Templates),
 	}
 }
 
-// templatesOrEmpty は、画面で null の扱いを省けるよう、登録が無いときも空の一覧を返す。
-func templatesOrEmpty(t []port.BotTemplate) []port.BotTemplate {
+// DefaultBotTemplateName は、一度も登録していないときに一覧へ表示するテンプレートの名前。
+const DefaultBotTemplateName = "麻雀配信用"
+
+// templatesOrDefault は、一度も登録も削除もしていない (nil) ときは、今までの既定の文言と間隔を
+// 「麻雀配信用」として返す。全部削除した後の空の一覧はそのまま返す。
+func templatesOrDefault(t []port.BotTemplate) []port.BotTemplate {
 	if t == nil {
-		return []port.BotTemplate{}
+		return []port.BotTemplate{{
+			Name:            DefaultBotTemplateName,
+			Messages:        []string{ScheduledMessageA, ScheduledMessageB},
+			IntervalMinutes: ScheduledIntervalMinutes,
+		}}
 	}
 	return t
 }

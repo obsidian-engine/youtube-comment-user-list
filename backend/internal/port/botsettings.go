@@ -19,7 +19,9 @@ type BotSettings struct {
 	ConfigSavedAt   time.Time `json:"configSavedAt,omitempty"`
 
 	// Templates は名前を付けて登録した文言と間隔のセット (例: 麻雀配信用)。呼び出すと画面の入力欄へ読み込む。
-	Templates []BotTemplate `json:"templates,omitempty"`
+	// nil は一度も登録も削除もしていない状態で、初期のテンプレートを使う。全部削除した状態は空の一覧で保存し、
+	// 初期のテンプレートを再び表示しないよう、omitempty を指定しない。
+	Templates []BotTemplate `json:"templates"`
 }
 
 // BotTemplate は名前を付けて登録した定期投稿の文言と間隔。

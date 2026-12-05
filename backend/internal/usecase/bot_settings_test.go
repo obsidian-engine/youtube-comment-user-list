@@ -180,6 +180,7 @@ func TestSaveTemplate_SavesOverwritesAndKeepsConfig(t *testing.T) {
 	}
 	out, err := uc.SaveTemplate(ctx, port.BotTemplate{Name: " 麻雀配信用 ", Messages: []string{" 一 ", "二"}, IntervalMinutes: 20})
 	if err != nil || len(out.Templates) != 1 || out.Templates[0].Name != "麻雀配信用" || out.Templates[0].Messages[0] != "一" {
+		// 初期のテンプレートと同じ名前なので、追加でなく上書きになる
 		t.Fatalf("out=%+v err=%v", out, err)
 	}
 	if _, err := uc.SaveTemplate(ctx, port.BotTemplate{Name: "雑談用", Messages: []string{"a"}, IntervalMinutes: 10}); err != nil {
@@ -198,6 +199,9 @@ func TestSaveTemplate_SavesOverwritesAndKeepsConfig(t *testing.T) {
 func TestDeleteTemplate_KeepsOthers(t *testing.T) {
 	uc, _ := newBotSettingsFixture(t, domain.LiveState{Status: domain.StatusActive, VideoID: "v1"})
 	ctx := context.Background()
+	if _, err := uc.DeleteTemplate(ctx, DefaultBotTemplateName); err != nil {
+		t.Fatal(err)
+	}
 	for _, n := range []string{"A", "B"} {
 		if _, err := uc.SaveTemplate(ctx, port.BotTemplate{Name: n, Messages: []string{"a"}, IntervalMinutes: 20}); err != nil {
 			t.Fatal(err)
@@ -210,6 +214,19 @@ func TestDeleteTemplate_KeepsOthers(t *testing.T) {
 	out, err := uc.DeleteTemplate(ctx, " B ")
 	if err != nil || out.Templates == nil || len(out.Templates) != 0 {
 		t.Fatalf("全部削除したら空の一覧を返すはず: out=%+v err=%v", out, err)
+	}
+	// 保存先から読み直しても、初期のテンプレートが再び表示されない
+	if out, _ := uc.Get(ctx); len(out.Templates) != 0 {
+		t.Fatalf("全部削除した後に初期のテンプレートが戻った: %+v", out.Templates)
+	}
+}
+
+func TestGet_ShowsDefaultTemplateBeforeAnyChange(t *testing.T) {
+	uc, _ := newBotSettingsFixture(t, domain.LiveState{Status: domain.StatusActive, VideoID: "v1"})
+	out, err := uc.Get(context.Background())
+	if err != nil || len(out.Templates) != 1 || out.Templates[0].Name != DefaultBotTemplateName ||
+		out.Templates[0].Messages[0] != ScheduledMessageA || out.Templates[0].IntervalMinutes != ScheduledIntervalMinutes {
+		t.Fatalf("out=%+v err=%v", out.Templates, err)
 	}
 }
 
@@ -238,7 +255,7 @@ func TestSaveTemplate_RejectsInvalid(t *testing.T) {
 func TestSaveTemplate_RejectsOverLimitButAllowsOverwrite(t *testing.T) {
 	uc, _ := newBotSettingsFixture(t, domain.LiveState{Status: domain.StatusActive, VideoID: "v1"})
 	ctx := context.Background()
-	for i := range MaxBotTemplates {
+	for i := range MaxBotTemplates - 1 { // 初期のテンプレートが 1 件ある
 		if _, err := uc.SaveTemplate(ctx, port.BotTemplate{Name: fmt.Sprintf("t%d", i), Messages: []string{"a"}, IntervalMinutes: 20}); err != nil {
 			t.Fatal(err)
 		}
