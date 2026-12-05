@@ -12,17 +12,29 @@ export function formatPostTimes(intervalMinutes: number): string {
   return `毎時 ${minutes.join('・')} (日本時間)`
 }
 
-const sectionStyle: React.CSSProperties = {
-  padding: '16px',
-  borderBottom: '1px solid var(--c-line-strong)',
-}
-
 const headingStyle: React.CSSProperties = {
   fontFamily: 'var(--f-mono)',
   fontSize: '11px',
-  letterSpacing: '0.12em',
+  letterSpacing: '0.2em',
+  textTransform: 'uppercase',
   color: 'var(--c-ink-dim)',
   marginBottom: '8px',
+}
+
+// 他の画面と同じ、英字のラベル付きの枠 (例: 投票タブの TALLY)
+function Card({ label, title, children }: { label: string; title: string; children: React.ReactNode }) {
+  return (
+    <section className="card-editorial">
+      <div className="eyebrow">
+        {label}
+        <div className="eyebrow__rule" />
+      </div>
+      <div style={{ padding: '16px 20px 20px' }}>
+        <h2 style={headingStyle}>{title}</h2>
+        {children}
+      </div>
+    </section>
+  )
 }
 
 const INTERVALS = [10, 15, 20, 30, 60]
@@ -75,8 +87,7 @@ function ConfigEditor({
 
   return (
     <>
-      <section style={sectionStyle}>
-        <h3 style={headingStyle}>投稿する時刻</h3>
+      <Card label="SCHEDULE" title="投稿する時刻">
         <label style={{ fontSize: '13px' }}>
           間隔{' '}
           <select
@@ -96,10 +107,9 @@ function ConfigEditor({
           </select>
         </label>
         <p style={{ marginTop: '8px', fontSize: '13px' }}>{formatPostTimes(interval)}</p>
-      </section>
+      </Card>
 
-      <section style={sectionStyle}>
-        <h3 style={headingStyle}>投稿する文言</h3>
+      <Card label="MESSAGES" title="投稿する文言">
         <ol style={{ paddingLeft: '20px', fontSize: '13px', display: 'grid', gap: '6px' }}>
           {drafts.map((m, i) => (
             <li key={i}>
@@ -160,10 +170,9 @@ function ConfigEditor({
         <p style={{ marginTop: '8px', fontSize: '12px', color: 'var(--c-ink-dim)' }}>
           保存した後の最初の回から、新しい内容で投稿します
         </p>
-      </section>
+      </Card>
 
-      <section style={sectionStyle}>
-        <h3 style={headingStyle}>テンプレートに登録</h3>
+      <Card label="TEMPLATE · SAVE" title="テンプレートに登録">
         <div style={{ marginTop: '8px', display: 'flex', gap: '8px', alignItems: 'center' }}>
           <input
             type="text"
@@ -207,7 +216,7 @@ function ConfigEditor({
             {templateError}
           </p>
         )}
-      </section>
+      </Card>
     </>
   )
 }
@@ -274,8 +283,7 @@ function TemplateSwitcher({ templates, messages, intervalMinutes, dirty, onApply
   }
 
   return (
-    <section style={sectionStyle}>
-      <h3 style={headingStyle}>テンプレート</h3>
+    <Card label="TEMPLATES" title="テンプレート">
       {templates.length === 0 ? (
         <p style={{ fontSize: '12px', color: 'var(--c-ink-dim)' }}>登録したテンプレートはありません</p>
       ) : (
@@ -338,7 +346,7 @@ function TemplateSwitcher({ templates, messages, intervalMinutes, dirty, onApply
           {shownError}
         </p>
       )}
-    </section>
+    </Card>
   )
 }
 
@@ -356,7 +364,7 @@ export function BotSettingsTab({ status, videoId }: Props) {
 
   if (!settings) {
     return (
-      <div style={sectionStyle}>
+      <div className="card-editorial" style={{ padding: '16px 20px' }}>
         {error ? (
           <p role="alert" style={{ color: 'var(--c-danger, #c0392b)', fontSize: '12px' }}>
             {error}
@@ -372,8 +380,8 @@ export function BotSettingsTab({ status, videoId }: Props) {
   const disabled = !settings.enabled && (!settings.live || !settings.available)
 
   return (
-    <div>
-      <section style={sectionStyle}>
+    <div className="space-y-4">
+      <Card label="BOT" title="定期投稿">
         <label
           style={{
             display: 'inline-flex',
@@ -409,7 +417,7 @@ export function BotSettingsTab({ status, videoId }: Props) {
             {error}
           </p>
         )}
-      </section>
+      </Card>
 
       <TemplateSwitcher
         templates={settings.templates ?? []}
