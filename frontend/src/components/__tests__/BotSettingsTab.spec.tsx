@@ -17,7 +17,7 @@ describe('BotSettingsTab', () => {
     render(<BotSettingsTab />)
     await screen.findByRole('checkbox', { name: '定期投稿 bot' })
     expect(screen.getByText('毎時 00 分・20 分・40 分 (日本時間)')).toBeInTheDocument()
-    expect(screen.getAllByRole('textbox')).toHaveLength(2)
+    expect(screen.getAllByLabelText(/^文言 \d+$/)).toHaveLength(2)
   })
 
   test('配信中ならオンにでき、保存した状態を表示する', async () => {
@@ -152,5 +152,71 @@ describe('BotSettingsTab', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('文言と間隔を保存できませんでした')
     expect(screen.getByLabelText('文言 1')).toHaveValue('書き換えた')
+  })
+
+  test('今の内容をテンプレートに登録し、後から呼び出せる', async () => {
+    render(<BotSettingsTab />)
+    await screen.findByRole('checkbox', { name: '定期投稿 bot' })
+    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '麻雀の文言' } })
+    fireEvent.change(screen.getByLabelText('テンプレートの名前'), { target: { value: '麻雀配信用' } })
+    fireEvent.click(screen.getByRole('button', { name: '今の内容をテンプレートに登録' }))
+    expect(await screen.findByText('「麻雀配信用」を登録しました')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '別の文言' } })
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '60' } })
+    fireEvent.click(screen.getByRole('button', { name: 'テンプレート 麻雀配信用 を呼び出す' }))
+    expect(screen.getByLabelText('文言 1')).toHaveValue('麻雀の文言')
+    expect(screen.getByRole('combobox')).toHaveValue('20')
+    expect(screen.getByText(/「麻雀配信用」を読み込みました/)).toBeInTheDocument()
+
+    // 呼び出した後に編集したら、テンプレートのままと誤解しないよう案内を消す
+    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '編集した' } })
+    expect(screen.queryByText(/「麻雀配信用」を読み込みました/)).not.toBeInTheDocument()
+  })
+
+  test('登録に失敗したら理由を表示する', async () => {
+    server.use(
+      http.put('*/bot-settings/templates', () =>
+        HttpResponse.json({ error: 'invalid_argument', message: 'テンプレートは 20 件までです', code: 'invalid_argument' }, { status: 400 }),
+      ),
+    )
+    render(<BotSettingsTab />)
+    await screen.findByRole('checkbox', { name: '定期投稿 bot' })
+    fireEvent.change(screen.getByLabelText('テンプレートの名前'), { target: { value: '超過' } })
+    fireEvent.click(screen.getByRole('button', { name: '今の内容をテンプレートに登録' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('テンプレートを登録できませんでした: テンプレートは 20 件までです')
+    expect(screen.queryByText('「超過」を登録しました')).not.toBeInTheDocument()
+  })
+
+  test('古い backend の応答に templates が無くても表示できる', async () => {
+    server.use(
+      http.get('*/bot-settings', () =>
+        HttpResponse.json({ enabled: false, live: false, available: true, intervalMinutes: 20, messages: ['a'] }),
+      ),
+    )
+    render(<BotSettingsTab />)
+    expect(await screen.findByText('登録したテンプレートはありません')).toBeInTheDocument()
+  })
+
+  test('同じ名前で登録すると上書きし、削除もできる', async () => {
+    render(<BotSettingsTab />)
+    await screen.findByRole('checkbox', { name: '定期投稿 bot' })
+    const register = (name: string) => {
+      fireEvent.change(screen.getByLabelText('テンプレートの名前'), { target: { value: name } })
+      fireEvent.click(screen.getByRole('button', { name: '今の内容をテンプレートに登録' }))
+    }
+    register('雑談用')
+    await screen.findByText('「雑談用」を登録しました')
+    register('雑談用')
+    await screen.findByText('「雑談用」を今の内容で上書きしました')
+    expect(screen.getAllByRole('button', { name: 'テンプレート 雑談用 を削除' })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'テンプレート 雑談用 を削除' }))
+    expect(await screen.findByText('登録したテンプレートはありません')).toBeInTheDocument()
+  })
+
+  test('名前が空のときは登録できない', async () => {
+    render(<BotSettingsTab />)
+    await screen.findByRole('checkbox', { name: '定期投稿 bot' })
+    expect(screen.getByRole('button', { name: '今の内容をテンプレートに登録' })).toBeDisabled()
   })
 })

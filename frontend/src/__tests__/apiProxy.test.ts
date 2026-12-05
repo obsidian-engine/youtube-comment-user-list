@@ -30,6 +30,22 @@ describe('api proxy', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('forwards the bot templates path', async () => {
+    const res = await proxy.fetch(
+      new Request('https://app.example.com/api/proxy?path=bot-settings/templates', { method: 'PUT', body: '{"name":"a","messages":["b"],"intervalMinutes":20}' }),
+    )
+    expect(res.status).toBe(200)
+    expect(fetchMock.mock.calls[0][0]).toBe('https://backend.example.com/bot-settings/templates')
+  })
+
+  it('forwards the bot template delete path', async () => {
+    const res = await proxy.fetch(
+      new Request('https://app.example.com/api/proxy?path=bot-settings/templates/delete', { method: 'POST', body: '{"name":"a"}' }),
+    )
+    expect(res.status).toBe(200)
+    expect(fetchMock.mock.calls[0][0]).toBe('https://backend.example.com/bot-settings/templates/delete')
+  })
+
   it('forwards the bot settings path', async () => {
     const res = await proxy.fetch(
       new Request('https://app.example.com/api/proxy?path=bot-settings', { method: 'PUT', body: '{"enabled":true}' }),

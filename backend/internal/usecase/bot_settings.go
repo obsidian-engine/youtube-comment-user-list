@@ -14,17 +14,20 @@ import (
 
 // BotSettingsView は画面に返す定期投稿の設定。
 type BotSettingsView struct {
-	Enabled         bool     `json:"enabled"`
-	Live            bool     `json:"live"`
-	Available       bool     `json:"available"` // bot アカウントが設定され、投稿できるか
-	IntervalMinutes int      `json:"intervalMinutes"`
-	Messages        []string `json:"messages"`
+	Enabled         bool               `json:"enabled"`
+	Live            bool               `json:"live"`
+	Available       bool               `json:"available"` // bot アカウントが設定され、投稿できるか
+	IntervalMinutes int                `json:"intervalMinutes"`
+	Messages        []string           `json:"messages"`
+	Templates       []port.BotTemplate `json:"templates"`
 }
 
 // 保存できる文言の件数・1 件の文字数・間隔の範囲。
 const (
 	MaxScheduledMessages     = 5
 	MaxScheduledMessageRunes = 200
+	MaxBotTemplates          = 20
+	MaxBotTemplateNameRunes  = 30
 )
 
 var allowedIntervalMinutes = []int{10, 15, 20, 30, 60}
@@ -97,6 +100,72 @@ func (u *BotSettingsUsecase) SaveConfig(ctx context.Context, messages []string, 
 	return u.view(next, st), nil
 }
 
+// SaveTemplate はテンプレートを 1 件登録する。同じ名前があれば上書きする。オンオフと今の文言・間隔は変えない。
+// 保存先の最新の一覧に対して追加するので、別のタブで登録した分を消さない。
+// 条件に合わないときは何も保存せず invalid_argument を返す。
+func (u *BotSettingsUsecase) SaveTemplate(ctx context.Context, t port.BotTemplate) (BotSettingsView, error) {
+	cleaned, err := validateTemplate(t)
+	if err != nil {
+		return BotSettingsView{}, err
+	}
+	return u.changeTemplates(ctx, func(cur []port.BotTemplate) ([]port.BotTemplate, error) {
+		if i := slices.IndexFunc(cur, func(x port.BotTemplate) bool { return x.Name == cleaned.Name }); i >= 0 {
+			next := slices.Clone(cur)
+			next[i] = cleaned
+			return next, nil
+		}
+		if len(cur) >= MaxBotTemplates {
+			return nil, &domain.APIError{Code: domain.ErrCodeInvalidArgument, Message: fmt.Sprintf("テンプレートは %d 件までです。不要なテンプレートを削除してください", MaxBotTemplates)}
+		}
+		return append(slices.Clone(cur), cleaned), nil
+	})
+}
+
+// DeleteTemplate は名前が一致するテンプレートを削除する。無いときは何もせず今の設定を返す。
+func (u *BotSettingsUsecase) DeleteTemplate(ctx context.Context, name string) (BotSettingsView, error) {
+	name = strings.TrimSpace(name)
+	return u.changeTemplates(ctx, func(cur []port.BotTemplate) ([]port.BotTemplate, error) {
+		return slices.DeleteFunc(slices.Clone(cur), func(x port.BotTemplate) bool { return x.Name == name }), nil
+	})
+}
+
+func (u *BotSettingsUsecase) changeTemplates(ctx context.Context, change func([]port.BotTemplate) ([]port.BotTemplate, error)) (BotSettingsView, error) {
+	st, err := u.State.Get(ctx)
+	if err != nil {
+		return BotSettingsView{}, err
+	}
+	next, err := u.updateE(ctx, func(cur port.BotSettings) (port.BotSettings, error) {
+		t, err := change(cur.Templates)
+		if err != nil {
+			return port.BotSettings{}, err
+		}
+		cur.Templates = t
+		return cur, nil
+	})
+	if err != nil {
+		return BotSettingsView{}, err
+	}
+	return u.view(next, st), nil
+}
+
+func validateTemplate(t port.BotTemplate) (port.BotTemplate, error) {
+	invalid := func(msg string) error {
+		return &domain.APIError{Code: domain.ErrCodeInvalidArgument, Message: msg}
+	}
+	name := strings.TrimSpace(t.Name)
+	if name == "" {
+		return port.BotTemplate{}, invalid("テンプレートの名前が空です")
+	}
+	if utf8.RuneCountInString(name) > MaxBotTemplateNameRunes {
+		return port.BotTemplate{}, invalid(fmt.Sprintf("テンプレートの名前は %d 文字以内にしてください", MaxBotTemplateNameRunes))
+	}
+	msgs, err := validateScheduleConfig(t.Messages, t.IntervalMinutes)
+	if err != nil {
+		return port.BotTemplate{}, err
+	}
+	return port.BotTemplate{Name: name, Messages: msgs, IntervalMinutes: t.IntervalMinutes}, nil
+}
+
 func validateScheduleConfig(messages []string, intervalMinutes int) ([]string, error) {
 	invalid := func(msg string) error {
 		return &domain.APIError{Code: domain.ErrCodeInvalidArgument, Message: msg}
@@ -124,12 +193,20 @@ func validateScheduleConfig(messages []string, intervalMinutes int) ([]string, e
 // update は保存先を読み、change で書き換えて保存し、スケジューラへ反映する。
 // 同時に保存されて ErrConflict になったときは、読み直して 1 回だけやり直す (後から保存した内容が有効になる)。
 func (u *BotSettingsUsecase) update(ctx context.Context, change func(port.BotSettings) port.BotSettings) (port.BotSettings, error) {
+	return u.updateE(ctx, func(cur port.BotSettings) (port.BotSettings, error) { return change(cur), nil })
+}
+
+// updateE は update と同じで、change が error を返したら何も保存せずにその error を返す。
+func (u *BotSettingsUsecase) updateE(ctx context.Context, change func(port.BotSettings) (port.BotSettings, error)) (port.BotSettings, error) {
 	for attempt := 0; ; attempt++ {
 		cur, ver, err := u.Store.Load(ctx)
 		if err != nil {
 			return port.BotSettings{}, err
 		}
-		next := change(cur)
+		next, err := change(cur)
+		if err != nil {
+			return port.BotSettings{}, err
+		}
 		err = u.Store.Save(ctx, next, ver)
 		if err == nil {
 			if u.Scheduler != nil {
@@ -150,5 +227,14 @@ func (u *BotSettingsUsecase) view(s port.BotSettings, st domain.LiveState) BotSe
 		Available:       u.Scheduler != nil,
 		IntervalMinutes: scheduleInterval(s),
 		Messages:        scheduleMessages(s),
+		Templates:       templatesOrEmpty(s.Templates),
 	}
+}
+
+// templatesOrEmpty は、画面で null の扱いを省けるよう、登録が無いときも空の一覧を返す。
+func templatesOrEmpty(t []port.BotTemplate) []port.BotTemplate {
+	if t == nil {
+		return []port.BotTemplate{}
+	}
+	return t
 }
