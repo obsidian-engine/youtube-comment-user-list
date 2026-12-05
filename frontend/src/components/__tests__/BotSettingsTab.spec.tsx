@@ -85,10 +85,12 @@ describe('BotSettingsTab', () => {
     expect(screen.getByText('bot アカウントが設定されていないので使えません')).toBeInTheDocument()
   })
 
-  test('投稿の条件を表示する', async () => {
+  test('使えるときは投稿の条件を表示し、使えない理由と同時には表示しない', async () => {
+    __mock.botLive = true
     render(<BotSettingsTab />)
     await screen.findByRole('checkbox', { name: '定期投稿 bot' })
     expect(screen.getByText('画面を開いていて、名前読み上げの自動更新がオンの間に投稿します')).toBeInTheDocument()
+    expect(screen.queryByText('配信中だけオンにできます')).not.toBeInTheDocument()
   })
 
   test('投稿の時刻を間隔から組み立てる', () => {
@@ -109,7 +111,7 @@ describe('BotSettingsTab', () => {
     fireEvent.change(screen.getByLabelText('文言 3'), { target: { value: '三つ目' } })
     fireEvent.change(screen.getByRole('combobox'), { target: { value: '30' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
-    expect(await screen.findByText('保存しました')).toBeInTheDocument()
+    expect(await screen.findByText(/^保存しました/)).toBeInTheDocument()
     expect(screen.getByText('毎時 00 分・30 分 (日本時間)')).toBeInTheDocument()
     expect(screen.getByLabelText('文言 3')).toHaveValue('三つ目')
   })
@@ -171,7 +173,8 @@ describe('BotSettingsTab', () => {
     expect(use).toHaveTextContent('書きかけを破棄して使う')
     fireEvent.click(use)
     expect(await screen.findByText(/「雑談用」に切り替えました。次の投稿は \d\d:\d\d です/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'テンプレート 雑談用 を使う' })).toBeDisabled()
+    // 使用中のテンプレートには「使う」を表示しない
+    expect(screen.queryByRole('button', { name: 'テンプレート 雑談用 を使う' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('文言 1')).toHaveValue('雑談の文言')
     expect(screen.getByRole('combobox')).toHaveValue('30')
   })
@@ -208,7 +211,7 @@ describe('BotSettingsTab', () => {
       ),
     )
     render(<BotSettingsTab />)
-    expect(await screen.findByText('登録したテンプレートはありません')).toBeInTheDocument()
+    expect(await screen.findByText(/^登録したテンプレートはありません/)).toBeInTheDocument()
   })
 
   test('同じ名前で登録すると上書きし、削除は 2 回押しで消す', async () => {
