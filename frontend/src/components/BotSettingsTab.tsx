@@ -126,7 +126,7 @@ type SwitcherProps = {
   // 失敗の理由を返す。成功なら null
   onApply: (t: BotTemplate) => Promise<string | null>
   onDelete: (name: string) => Promise<string | null>
-  // 投稿の内容は変えずに、テンプレートを下の「設定」の入力欄へ読み込む
+  // 投稿の内容は変えずに、テンプレートを一覧の下の入力欄へ読み込む
   onLoad: (t: BotTemplate) => void
 }
 
@@ -190,7 +190,9 @@ function TemplateSwitcher({
     if (reason !== null) {
       setActionError(withReason(`「${t.name}」に切り替えできませんでした`, reason))
     } else if (enabled) {
-      setNotice(`「${t.name}」に切り替えました。次の投稿は ${nextPostTime(t.intervalMinutes, new Date())} です`)
+      setNotice(
+        `「${t.name}」に切り替えました。次の投稿は ${nextPostTime(t.intervalMinutes, new Date())} です`,
+      )
     } else {
       setNotice(`「${t.name}」に切り替えました。bot をオンにした後の回から、この内容で投稿します`)
     }
@@ -214,10 +216,11 @@ function TemplateSwitcher({
   }
 
   return (
-    <Card label="TEMPLATES" title="テンプレート">
+    <section aria-label="テンプレート">
+      <h3 style={subTitleStyle}>テンプレート</h3>
       {templates.length === 0 ? (
         <p style={noteStyle}>
-          登録したテンプレートはありません。下の「設定」で文言を入力して登録できます
+          登録したテンプレートはありません。下の入力欄に文言を入力して登録できます
         </p>
       ) : (
         <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
@@ -311,7 +314,9 @@ function TemplateSwitcher({
                   variant="outline"
                   size="sm"
                   ariaLabel={
-                    confirmDelete === t.name ? `テンプレート ${t.name} を本当に削除` : `テンプレート ${t.name} を削除`
+                    confirmDelete === t.name
+                      ? `テンプレート ${t.name} を本当に削除`
+                      : `テンプレート ${t.name} を削除`
                   }
                   disabled={busy}
                   style={confirmDelete === t.name ? dangerButtonStyle : subtleButtonStyle}
@@ -330,10 +335,14 @@ function TemplateSwitcher({
       {/* 2 回押しの確認と操作の結果は、画面の読み上げでも伝わるように status にする */}
       <div role="status">
         {confirmingApply && (
-          <p style={warnStyle}>入力欄に保存していない変更があります。もう一度押すと、変更を破棄して切り替えます</p>
+          <p style={warnStyle}>
+            入力欄に保存していない変更があります。もう一度押すと、変更を破棄して切り替えます
+          </p>
         )}
         {confirmingLoad && (
-          <p style={warnStyle}>入力欄に保存していない変更があります。もう一度押すと、変更を破棄して読み込みます</p>
+          <p style={warnStyle}>
+            入力欄に保存していない変更があります。もう一度押すと、変更を破棄して読み込みます
+          </p>
         )}
         {confirmDelete && <p style={warnStyle}>もう一度押すと「{confirmDelete}」を削除します</p>}
         {notice && !actionError && <p style={successStyle}>{notice}</p>}
@@ -343,7 +352,7 @@ function TemplateSwitcher({
           {actionError}
         </p>
       )}
-    </Card>
+    </section>
   )
 }
 
@@ -390,7 +399,7 @@ function ConfigEditor({
   }
 
   return (
-    <Card label="SETTINGS" title="設定">
+    <div style={dividerStyle}>
       {loaded && (
         <div
           style={{
@@ -408,7 +417,13 @@ function ConfigEditor({
             <strong>「{loaded.name}」を編集中です。</strong>
             「今の内容を登録」で上書きします。「保存」を押すまで、投稿の内容は変わりません
           </p>
-          <LoadingButton variant="outline" size="sm" ariaLabel="編集をやめる" style={subtleButtonStyle} onClick={onCancelLoad}>
+          <LoadingButton
+            variant="outline"
+            size="sm"
+            ariaLabel="編集をやめる"
+            style={subtleButtonStyle}
+            onClick={onCancelLoad}
+          >
             編集をやめる
           </LoadingButton>
         </div>
@@ -560,7 +575,7 @@ function ConfigEditor({
           </p>
         )}
       </div>
-    </Card>
+    </div>
   )
 }
 
@@ -646,57 +661,60 @@ export function BotSettingsTab({ status, videoId }: Props) {
         )}
       </Card>
 
-      <TemplateSwitcher
-        templates={settings.templates ?? []}
-        messages={settings.messages}
-        intervalMinutes={settings.intervalMinutes}
-        dirty={dirty}
-        enabled={settings.enabled && settings.live}
-        onApply={async (t) => {
-          const reason = await applyTemplate(t)
-          if (reason === null) {
-            setDirty(false)
+      {/* テンプレートの一覧と入力欄は「編集」と「登録」で行き来するので、1 つの枠にまとめる */}
+      <Card label="POSTS" title="投稿の内容">
+        <TemplateSwitcher
+          templates={settings.templates ?? []}
+          messages={settings.messages}
+          intervalMinutes={settings.intervalMinutes}
+          dirty={dirty}
+          enabled={settings.enabled && settings.live}
+          onApply={async (t) => {
+            const reason = await applyTemplate(t)
+            if (reason === null) {
+              setDirty(false)
+              setSaved(false)
+              setLoaded(null)
+            }
+            return reason
+          }}
+          onDelete={deleteTemplate}
+          onLoad={(t) => {
+            setLoaded((prev) => ({ template: t, seq: (prev?.seq ?? 0) + 1 }))
             setSaved(false)
-            setLoaded(null)
-          }
-          return reason
-        }}
-        onDelete={deleteTemplate}
-        onLoad={(t) => {
-          setLoaded((prev) => ({ template: t, seq: (prev?.seq ?? 0) + 1 }))
-          setSaved(false)
-          // 投稿中の内容と違うものを読み込んだら、保存していない書きかけとして扱う
-          setDirty(!sameContent(t, settings.messages, settings.intervalMinutes))
-        }}
-      />
+            // 投稿中の内容と違うものを読み込んだら、保存していない書きかけとして扱う
+            setDirty(!sameContent(t, settings.messages, settings.intervalMinutes))
+          }}
+        />
 
-      <ConfigEditor
-        key={`${settings.intervalMinutes}|${JSON.stringify(settings.messages)}|${loaded?.seq ?? 0}`}
-        messages={settings.messages}
-        intervalMinutes={settings.intervalMinutes}
-        configError={configError}
-        saved={saved}
-        onSave={async (m, i) => {
-          const ok = await saveConfig(m, i)
-          setSaved(ok)
-          if (ok) {
-            setDirty(false)
+        <ConfigEditor
+          key={`${settings.intervalMinutes}|${JSON.stringify(settings.messages)}|${loaded?.seq ?? 0}`}
+          messages={settings.messages}
+          intervalMinutes={settings.intervalMinutes}
+          configError={configError}
+          saved={saved}
+          onSave={async (m, i) => {
+            const ok = await saveConfig(m, i)
+            setSaved(ok)
+            if (ok) {
+              setDirty(false)
+              setLoaded(null)
+            }
+          }}
+          onEdit={() => {
+            setSaved(false)
+            setDirty(true)
+          }}
+          templates={settings.templates ?? []}
+          templateError={templateError}
+          onSaveTemplate={saveTemplate}
+          loaded={loaded?.template ?? null}
+          onCancelLoad={() => {
             setLoaded(null)
-          }
-        }}
-        onEdit={() => {
-          setSaved(false)
-          setDirty(true)
-        }}
-        templates={settings.templates ?? []}
-        templateError={templateError}
-        onSaveTemplate={saveTemplate}
-        loaded={loaded?.template ?? null}
-        onCancelLoad={() => {
-          setLoaded(null)
-          setDirty(false)
-        }}
-      />
+            setDirty(false)
+          }}
+        />
+      </Card>
     </div>
   )
 }
