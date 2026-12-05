@@ -169,15 +169,25 @@ function ConfigEditor({
         {templates.length === 0 ? (
           <p style={{ fontSize: '12px', color: 'var(--c-ink-dim)' }}>登録したテンプレートはありません</p>
         ) : (
-          <ul style={{ listStyle: 'none', padding: 0, fontSize: '13px', display: 'grid', gap: '6px' }}>
+          <ul style={{ listStyle: 'none', padding: 0, fontSize: '13px', display: 'grid', gap: '12px' }}>
             {templates.map((t) => (
-              <li key={t.name} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                <span style={{ flex: 1 }}>
-                  {t.name}
-                  <span style={{ marginLeft: '8px', fontSize: '12px', color: 'var(--c-ink-dim)' }}>
-                    {t.messages.length} 件・{t.intervalMinutes} 分
-                  </span>
-                </span>
+              <li key={t.name} style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div>
+                    {t.name}
+                    <span style={{ marginLeft: '8px', fontSize: '12px', color: 'var(--c-ink-dim)' }}>
+                      {t.intervalMinutes} 分ごと
+                    </span>
+                  </div>
+                  <ol
+                    aria-label={`テンプレート ${t.name} の文言`}
+                    style={{ margin: '4px 0 0', paddingLeft: '20px', fontSize: '12px', color: 'var(--c-ink-dim)', overflowWrap: 'anywhere' }}
+                  >
+                    {t.messages.map((m, i) => (
+                      <li key={i}>{m}</li>
+                    ))}
+                  </ol>
+                </div>
                 <LoadingButton
                   variant="outline"
                   size="sm"
