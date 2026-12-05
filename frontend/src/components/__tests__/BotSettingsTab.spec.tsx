@@ -161,6 +161,8 @@ describe('BotSettingsTab', () => {
     fireEvent.change(screen.getByLabelText('テンプレートの名前'), { target: { value: '麻雀配信用' } })
     fireEvent.click(screen.getByRole('button', { name: '今の内容をテンプレートに登録' }))
     expect(await screen.findByText('「麻雀配信用」を登録しました')).toBeInTheDocument()
+    // 呼び出す前に、登録した文言そのものを一覧で確かめられる
+    expect(screen.getByRole('list', { name: 'テンプレート 麻雀配信用 の文言' })).toHaveTextContent('麻雀の文言')
 
     fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '別の文言' } })
     fireEvent.change(screen.getByRole('combobox'), { target: { value: '60' } })
