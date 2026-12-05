@@ -157,6 +157,8 @@ describe('BotSettingsTab', () => {
   })
 
   test('今の内容をテンプレートに登録し、1 回押すだけで切り替えられる', async () => {
+    __mock.botEnabled = true
+    __mock.botLive = true
     render(<BotSettingsTab />)
     await screen.findByRole('checkbox', { name: '定期投稿 bot' })
     fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '雑談の文言' } })
@@ -229,10 +231,78 @@ describe('BotSettingsTab', () => {
     const del = screen.getByRole('button', { name: 'テンプレート 雑談用 を削除' })
     fireEvent.click(del)
     expect(del).toHaveTextContent('本当に削除')
+    expect(del).toHaveAccessibleName('テンプレート 雑談用 を本当に削除')
+    expect(screen.getByRole('status')).toHaveTextContent('もう一度押すと「雑談用」を削除します')
     expect(screen.getByRole('list', { name: 'テンプレート 雑談用 の文言' })).toBeInTheDocument()
     fireEvent.click(del)
     expect(await screen.findByText('「雑談用」を削除しました')).toBeInTheDocument()
     expect(screen.queryByRole('list', { name: 'テンプレート 雑談用 の文言' })).not.toBeInTheDocument()
+  })
+
+  test('破棄の確認中に書きかけを保存したら、確認を取り消す', async () => {
+    render(<BotSettingsTab />)
+    await screen.findByRole('checkbox', { name: '定期投稿 bot' })
+    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '雑談の文言' } })
+    fireEvent.change(screen.getByLabelText('テンプレートの名前'), { target: { value: '雑談用' } })
+    fireEvent.click(screen.getByRole('button', { name: '今の内容をテンプレートに登録' }))
+    await screen.findByText('「雑談用」を登録しました')
+    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '別の文言' } })
+    fireEvent.click(screen.getByRole('button', { name: 'テンプレート 雑談用 を使う' }))
+    expect(screen.getByText(/入力欄に保存していない変更があります/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await screen.findByText(/^保存しました/)
+    expect(screen.queryByText(/入力欄に保存していない変更があります/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'テンプレート 雑談用 を使う' })).toHaveTextContent('使う')
+  })
+
+  test('切り替えに失敗したら、テンプレートの枠だけに理由を表示する', async () => {
+    server.use(
+      http.put('*/bot-settings/config', () =>
+        HttpResponse.json({ error: 'invalid_argument', message: '文言が長すぎます', code: 'invalid_argument' }, { status: 400 }),
+      ),
+    )
+    render(<BotSettingsTab />)
+    await screen.findByRole('checkbox', { name: '定期投稿 bot' })
+    fireEvent.change(screen.getByLabelText('テンプレートの名前'), { target: { value: '雑談用' } })
+    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '別の文言' } })
+    fireEvent.click(screen.getByRole('button', { name: '今の内容をテンプレートに登録' }))
+    await screen.findByText('「雑談用」を登録しました')
+    fireEvent.click(screen.getByRole('button', { name: 'テンプレート 雑談用 を使う' }))
+    fireEvent.click(screen.getByRole('button', { name: '書きかけを破棄してテンプレート 雑談用 を使う' }))
+    const alerts = await screen.findAllByRole('alert')
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]).toHaveTextContent('「雑談用」に切り替えできませんでした: 文言が長すぎます')
+  })
+
+  test('bot がオフのときは、次の投稿時刻の代わりにオンにした後から投稿すると表示する', async () => {
+    render(<BotSettingsTab />)
+    await screen.findByRole('checkbox', { name: '定期投稿 bot' })
+    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '別の文言' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await screen.findByText(/^保存しました/)
+    fireEvent.click(screen.getByRole('button', { name: 'テンプレート 麻雀配信用 を使う' }))
+    expect(await screen.findByText('「麻雀配信用」に切り替えました。bot をオンにした後の回から、この内容で投稿します')).toBeInTheDocument()
+  })
+
+  test('保存に失敗した後でも、切り替えが成功したら前の失敗の表示を消す', async () => {
+    server.use(
+      http.put('*/bot-settings/config', () =>
+        HttpResponse.json({ error: 'invalid_argument', message: '文言が長すぎます', code: 'invalid_argument' }, { status: 400 }),
+        { once: true },
+      ),
+    )
+    render(<BotSettingsTab />)
+    await screen.findByRole('checkbox', { name: '定期投稿 bot' })
+    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '雑談の文言' } })
+    fireEvent.change(screen.getByLabelText('テンプレートの名前'), { target: { value: '雑談用' } })
+    fireEvent.click(screen.getByRole('button', { name: '今の内容をテンプレートに登録' }))
+    await screen.findByText('「雑談用」を登録しました')
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('文言と間隔を保存できませんでした')
+    fireEvent.click(screen.getByRole('button', { name: 'テンプレート 雑談用 を使う' }))
+    fireEvent.click(screen.getByRole('button', { name: '書きかけを破棄してテンプレート 雑談用 を使う' }))
+    await screen.findByText(/「雑談用」に切り替えました/)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   test('nextPostTime は日本時間で次の回の時刻を返す', () => {

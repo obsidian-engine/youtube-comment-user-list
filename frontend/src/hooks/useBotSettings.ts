@@ -52,7 +52,7 @@ export function useBotSettings(liveKey?: string) {
     }
   }, [])
 
-  // テンプレートの登録と削除。成功なら true。失敗したら理由を templateError に設定する
+  // テンプレートの登録。成功なら true。失敗したら理由を templateError に設定する
   const changeTemplate = useCallback(async (request: () => Promise<BotSettings>, action: string) => {
     setTemplateError(null)
     try {
@@ -65,7 +65,22 @@ export function useBotSettings(liveKey?: string) {
     }
   }, [])
   const saveTemplate = useCallback((t: BotTemplate) => changeTemplate(() => putBotTemplate(t), '登録'), [changeTemplate])
-  const deleteTemplate = useCallback((name: string) => changeTemplate(() => deleteBotTemplate(name), '削除'), [changeTemplate])
 
-  return { settings, error, configError, templateError, toggle, saveConfig, saveTemplate, deleteTemplate }
+  // テンプレートの切り替えと削除。テンプレートの枠だけに理由を表示するため、configError と templateError を使わず、
+  // 失敗の理由を返す (成功なら null)
+  const request = useCallback(async (call: () => Promise<BotSettings>) => {
+    // 切り替えか削除が成功すると、設定の枠に表示中の前の失敗は今の内容と合わなくなるので消す
+    setConfigError(null)
+    setTemplateError(null)
+    try {
+      setSettings(await call())
+      return null
+    } catch (e) {
+      return e instanceof BackendError && e.httpCode === 400 ? e.message : ''
+    }
+  }, [])
+  const applyTemplate = useCallback((t: BotTemplate) => request(() => putBotConfig(t.messages, t.intervalMinutes)), [request])
+  const deleteTemplate = useCallback((name: string) => request(() => deleteBotTemplate(name)), [request])
+
+  return { settings, error, configError, templateError, toggle, saveConfig, saveTemplate, applyTemplate, deleteTemplate }
 }

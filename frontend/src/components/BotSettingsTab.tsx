@@ -57,10 +57,10 @@ const successStyle: React.CSSProperties = {
   fontWeight: 600,
   color: 'var(--c-success)',
 }
+// 注意 (保存前の確認や上限) は赤い細字、失敗は赤い太字にして、失敗の方を強く見せる
 const warnStyle: React.CSSProperties = {
   marginTop: '8px',
   fontSize: '12px',
-  fontWeight: 600,
   color: 'var(--c-error)',
 }
 const errorStyle: React.CSSProperties = {
@@ -122,9 +122,14 @@ type SwitcherProps = {
   messages: string[]
   intervalMinutes: number
   dirty: boolean
-  onApply: (t: BotTemplate) => Promise<boolean>
-  onDelete: (name: string) => Promise<boolean>
+  enabled: boolean
+  // 失敗の理由を返す。成功なら null
+  onApply: (t: BotTemplate) => Promise<string | null>
+  onDelete: (name: string) => Promise<string | null>
 }
+
+const withReason = (message: string, reason: string) =>
+  reason ? `${message}: ${reason}` : `${message}。もう一度試してください`
 
 // テンプレートを 1 回押すだけで投稿内容を切り替える。押し間違えても、直後の投稿時刻までに押し直せば投稿されない
 function TemplateSwitcher({
@@ -132,6 +137,7 @@ function TemplateSwitcher({
   messages,
   intervalMinutes,
   dirty,
+  enabled,
   onApply,
   onDelete,
 }: SwitcherProps) {
@@ -140,23 +146,31 @@ function TemplateSwitcher({
   // 2 回押しの確認中のテンプレート名。書きかけの破棄の確認と、削除の確認で使う
   const [confirmApply, setConfirmApply] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  // 通信中は全部のボタンを無効にし、続けて押した操作の応答の順序が入れ替わらないようにする
+  const [busy, setBusy] = useState(false)
+  // 書きかけを保存した後は、破棄の確認を表示しない
+  const confirmingApply = dirty ? confirmApply : null
   const active = templates.some((t) => sameContent(t, messages, intervalMinutes))
 
   const apply = async (t: BotTemplate) => {
-    if (dirty && confirmApply !== t.name) {
+    if (dirty && confirmingApply !== t.name) {
       setConfirmApply(t.name)
       setConfirmDelete(null)
       return
     }
     setConfirmApply(null)
+    setConfirmDelete(null)
     setNotice(null)
     setActionError(null)
-    if (await onApply(t)) {
-      setNotice(
-        `「${t.name}」に切り替えました。次の投稿は ${nextPostTime(t.intervalMinutes, new Date())} です`,
-      )
+    setBusy(true)
+    const reason = await onApply(t)
+    setBusy(false)
+    if (reason !== null) {
+      setActionError(withReason(`「${t.name}」に切り替えできませんでした`, reason))
+    } else if (enabled) {
+      setNotice(`「${t.name}」に切り替えました。次の投稿は ${nextPostTime(t.intervalMinutes, new Date())} です`)
     } else {
-      setActionError(`「${t.name}」に切り替えできませんでした。もう一度試してください`)
+      setNotice(`「${t.name}」に切り替えました。bot をオンにした後の回から、この内容で投稿します`)
     }
   }
 
@@ -169,8 +183,11 @@ function TemplateSwitcher({
     setConfirmDelete(null)
     setNotice(null)
     setActionError(null)
-    if (await onDelete(t.name)) setNotice(`「${t.name}」を削除しました`)
-    else setActionError(`「${t.name}」を削除できませんでした。もう一度試してください`)
+    setBusy(true)
+    const reason = await onDelete(t.name)
+    setBusy(false)
+    if (reason === null) setNotice(`「${t.name}」を削除しました`)
+    else setActionError(withReason(`「${t.name}」を削除できませんでした`, reason))
   }
 
   return (
@@ -242,16 +259,24 @@ function TemplateSwitcher({
                 </div>
                 {!inUse && (
                   <LoadingButton
-                    ariaLabel={`テンプレート ${t.name} を使う`}
+                    ariaLabel={
+                      confirmingApply === t.name
+                        ? `書きかけを破棄してテンプレート ${t.name} を使う`
+                        : `テンプレート ${t.name} を使う`
+                    }
+                    disabled={busy}
                     onClick={() => apply(t)}
                   >
-                    {confirmApply === t.name ? '書きかけを破棄して使う' : '使う'}
+                    {confirmingApply === t.name ? '書きかけを破棄して使う' : '使う'}
                   </LoadingButton>
                 )}
                 <LoadingButton
                   variant="outline"
                   size="sm"
-                  ariaLabel={`テンプレート ${t.name} を削除`}
+                  ariaLabel={
+                    confirmDelete === t.name ? `テンプレート ${t.name} を本当に削除` : `テンプレート ${t.name} を削除`
+                  }
+                  disabled={busy}
                   style={confirmDelete === t.name ? dangerButtonStyle : subtleButtonStyle}
                   onClick={() => remove(t)}
                 >
@@ -265,12 +290,14 @@ function TemplateSwitcher({
       {templates.length > 0 && !active && (
         <p style={noteStyle}>今はテンプレートに無い内容で投稿しています</p>
       )}
-      {confirmApply && (
-        <p style={warnStyle}>
-          入力欄に保存していない変更があります。もう一度押すと、変更を破棄して切り替えます
-        </p>
-      )}
-      {notice && !actionError && <p style={successStyle}>{notice}</p>}
+      {/* 2 回押しの確認と操作の結果は、画面の読み上げでも伝わるように status にする */}
+      <div role="status">
+        {confirmingApply && (
+          <p style={warnStyle}>入力欄に保存していない変更があります。もう一度押すと、変更を破棄して切り替えます</p>
+        )}
+        {confirmDelete && <p style={warnStyle}>もう一度押すと「{confirmDelete}」を削除します</p>}
+        {notice && !actionError && <p style={successStyle}>{notice}</p>}
+      </div>
       {actionError && (
         <p role="alert" style={errorStyle}>
           {actionError}
@@ -484,6 +511,7 @@ export function BotSettingsTab({ status, videoId }: Props) {
     toggle,
     saveConfig,
     saveTemplate,
+    applyTemplate,
     deleteTemplate,
   } = useBotSettings(`${status ?? ''}|${videoId ?? ''}`)
   // 保存すると入力欄が作り直されるので、「保存しました」の表示の状態は親のこの component で管理する
@@ -554,13 +582,14 @@ export function BotSettingsTab({ status, videoId }: Props) {
         messages={settings.messages}
         intervalMinutes={settings.intervalMinutes}
         dirty={dirty}
+        enabled={settings.enabled && settings.live}
         onApply={async (t) => {
-          const ok = await saveConfig(t.messages, t.intervalMinutes)
-          if (ok) {
+          const reason = await applyTemplate(t)
+          if (reason === null) {
             setDirty(false)
             setSaved(false)
           }
-          return ok
+          return reason
         }}
         onDelete={deleteTemplate}
       />
