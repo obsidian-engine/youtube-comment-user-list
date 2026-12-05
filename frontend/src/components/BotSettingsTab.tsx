@@ -32,6 +32,7 @@ const MAX_MESSAGE_LENGTH = 200
 const QUOTA_WARNING_POSTS_PER_HOUR = 20
 const MAX_TEMPLATES = 20
 const MAX_TEMPLATE_NAME_LENGTH = 30
+const DEFAULT_INTERVAL = 20
 
 // 配信中は短い時間で画面を確かめるので、見出しと名前・操作の結果と注意・補足の順に文字の強さを分ける
 const titleStyle: React.CSSProperties = {
@@ -69,11 +70,6 @@ const errorStyle: React.CSSProperties = {
   fontWeight: 600,
   color: 'var(--c-error)',
 }
-const dividerStyle: React.CSSProperties = {
-  marginTop: '20px',
-  paddingTop: '16px',
-  borderTop: '1px solid var(--c-line)',
-}
 
 // 「使う」「保存」以外の操作は、黒塗りのボタンより弱く見せる
 const subtleButtonStyle: React.CSSProperties = {
@@ -84,6 +80,9 @@ const dangerButtonStyle: React.CSSProperties = {
   border: '1px solid var(--c-error)',
   color: 'var(--c-error)',
 }
+
+const withReason = (message: string, reason: string) =>
+  reason ? `${message}: ${reason}` : `${message}。もう一度試してください`
 
 // 投票タブなどと同じ、英字のラベル付きの枠 (例: 投票タブの TALLY)
 function Card({
@@ -117,464 +116,160 @@ function sameContent(t: BotTemplate, messages: string[], intervalMinutes: number
   )
 }
 
-type SwitcherProps = {
-  templates: BotTemplate[]
+// 編集中の行。originalName はテンプレートの元の名前で、新しく追加する行と名前の無い投稿中の行では null
+type Draft = {
+  key: string
+  originalName: string | null
+  name: string
   messages: string[]
   intervalMinutes: number
-  dirty: boolean
-  enabled: boolean
-  // 失敗の理由を返す。成功なら null
-  onApply: (t: BotTemplate) => Promise<string | null>
-  onDelete: (name: string) => Promise<string | null>
-  // 投稿の内容は変えずに、テンプレートを一覧の下の入力欄へ読み込む
-  onLoad: (t: BotTemplate) => void
+  // 投稿中の内容の行か。保存すると、投稿の内容も同じ内容に切り替える
+  inUse: boolean
 }
 
-const withReason = (message: string, reason: string) =>
-  reason ? `${message}: ${reason}` : `${message}。もう一度試してください`
-
-// テンプレートを 1 回押すだけで投稿内容を切り替える。押し間違えても、直後の投稿時刻までに押し直せば投稿されない
-function TemplateSwitcher({
-  templates,
-  messages,
-  intervalMinutes,
-  dirty,
-  enabled,
-  onApply,
-  onDelete,
-  onLoad,
-}: SwitcherProps) {
-  const [notice, setNotice] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
-  // 2 回押しの確認中のテンプレート名。書きかけの破棄の確認と、削除の確認で使う
-  const [confirmApply, setConfirmApply] = useState<string | null>(null)
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
-  const [confirmLoad, setConfirmLoad] = useState<string | null>(null)
-  // 通信中は全部のボタンを無効にし、続けて押した操作の応答の順序が入れ替わらないようにする
-  const [busy, setBusy] = useState(false)
-  // 書きかけを保存した後は、破棄の確認を表示しない
-  const confirmingApply = dirty ? confirmApply : null
-  const confirmingLoad = dirty ? confirmLoad : null
-
-  const load = (t: BotTemplate) => {
-    if (dirty && confirmingLoad !== t.name) {
-      setConfirmLoad(t.name)
-      setConfirmApply(null)
-      setConfirmDelete(null)
-      return
-    }
-    setConfirmLoad(null)
-    setConfirmApply(null)
-    setConfirmDelete(null)
-    setNotice(null)
-    setActionError(null)
-    onLoad(t)
-  }
-  const active = templates.some((t) => sameContent(t, messages, intervalMinutes))
-
-  const apply = async (t: BotTemplate) => {
-    if (dirty && confirmingApply !== t.name) {
-      setConfirmApply(t.name)
-      setConfirmDelete(null)
-      setConfirmLoad(null)
-      return
-    }
-    setConfirmApply(null)
-    setConfirmDelete(null)
-    setConfirmLoad(null)
-    setNotice(null)
-    setActionError(null)
-    setBusy(true)
-    const reason = await onApply(t)
-    setBusy(false)
-    if (reason !== null) {
-      setActionError(withReason(`「${t.name}」に切り替えできませんでした`, reason))
-    } else if (enabled) {
-      setNotice(
-        `「${t.name}」に切り替えました。次の投稿は ${nextPostTime(t.intervalMinutes, new Date())} です`,
-      )
-    } else {
-      setNotice(`「${t.name}」に切り替えました。bot をオンにした後の回から、この内容で投稿します`)
-    }
-  }
-
-  const remove = async (t: BotTemplate) => {
-    if (confirmDelete !== t.name) {
-      setConfirmDelete(t.name)
-      setConfirmApply(null)
-      setConfirmLoad(null)
-      return
-    }
-    setConfirmDelete(null)
-    setNotice(null)
-    setActionError(null)
-    setBusy(true)
-    const reason = await onDelete(t.name)
-    setBusy(false)
-    if (reason === null) setNotice(`「${t.name}」を削除しました`)
-    else setActionError(withReason(`「${t.name}」を削除できませんでした`, reason))
-  }
-
-  return (
-    <section aria-label="テンプレート">
-      <h3 style={subTitleStyle}>テンプレート</h3>
-      {templates.length === 0 ? (
-        <p style={noteStyle}>
-          登録したテンプレートはありません。下の入力欄に文言を入力して登録できます
-        </p>
-      ) : (
-        <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-          {templates.map((t, idx) => {
-            const inUse = sameContent(t, messages, intervalMinutes)
-            return (
-              <li
-                key={t.name}
-                style={{
-                  display: 'flex',
-                  gap: '12px',
-                  alignItems: 'center',
-                  padding: '12px',
-                  borderTop: idx === 0 ? 'none' : '1px solid var(--c-line)',
-                  borderLeft: `3px solid ${inUse ? 'var(--c-accent-2)' : 'transparent'}`,
-                  background: inUse ? 'var(--c-bg-3)' : 'transparent',
-                }}
-              >
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'baseline',
-                      gap: '8px',
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <span style={{ fontSize: '15px', fontWeight: 700, color: 'var(--c-ink)' }}>
-                      {t.name}
-                    </span>
-                    <span style={{ fontSize: '12px', color: 'var(--c-ink-dim)' }}>
-                      {t.intervalMinutes} 分ごと
-                    </span>
-                    {inUse && (
-                      <span
-                        style={{
-                          fontFamily: 'var(--f-mono)',
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          letterSpacing: '0.08em',
-                          color: 'var(--c-accent-2)',
-                        }}
-                      >
-                        ● 使用中
-                      </span>
-                    )}
-                  </div>
-                  <ol
-                    aria-label={`テンプレート ${t.name} の文言`}
-                    style={{
-                      margin: '4px 0 0',
-                      paddingLeft: '20px',
-                      fontSize: '12px',
-                      color: 'var(--c-ink-dim)',
-                      overflowWrap: 'anywhere',
-                    }}
-                  >
-                    {t.messages.map((m, i) => (
-                      <li key={i}>{m}</li>
-                    ))}
-                  </ol>
-                </div>
-                {!inUse && (
-                  <LoadingButton
-                    ariaLabel={
-                      confirmingApply === t.name
-                        ? `書きかけを破棄してテンプレート ${t.name} を使う`
-                        : `テンプレート ${t.name} を使う`
-                    }
-                    disabled={busy}
-                    onClick={() => apply(t)}
-                  >
-                    {confirmingApply === t.name ? '書きかけを破棄して使う' : '使う'}
-                  </LoadingButton>
-                )}
-                <LoadingButton
-                  variant="outline"
-                  size="sm"
-                  ariaLabel={
-                    confirmingLoad === t.name
-                      ? `書きかけを破棄してテンプレート ${t.name} を編集`
-                      : `テンプレート ${t.name} を編集`
-                  }
-                  disabled={busy}
-                  style={subtleButtonStyle}
-                  onClick={() => load(t)}
-                >
-                  {confirmingLoad === t.name ? '書きかけを破棄して編集' : '編集'}
-                </LoadingButton>
-                <LoadingButton
-                  variant="outline"
-                  size="sm"
-                  ariaLabel={
-                    confirmDelete === t.name
-                      ? `テンプレート ${t.name} を本当に削除`
-                      : `テンプレート ${t.name} を削除`
-                  }
-                  disabled={busy}
-                  style={confirmDelete === t.name ? dangerButtonStyle : subtleButtonStyle}
-                  onClick={() => remove(t)}
-                >
-                  {confirmDelete === t.name ? '本当に削除' : '削除'}
-                </LoadingButton>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-      {templates.length > 0 && !active && (
-        <p style={noteStyle}>今はテンプレートに無い内容で投稿しています</p>
-      )}
-      {/* 2 回押しの確認と操作の結果は、画面の読み上げでも伝わるように status にする */}
-      <div role="status">
-        {confirmingApply && (
-          <p style={warnStyle}>
-            入力欄に保存していない変更があります。もう一度押すと、変更を破棄して切り替えます
-          </p>
-        )}
-        {confirmingLoad && (
-          <p style={warnStyle}>
-            入力欄に保存していない変更があります。もう一度押すと、変更を破棄して読み込みます
-          </p>
-        )}
-        {confirmDelete && <p style={warnStyle}>もう一度押すと「{confirmDelete}」を削除します</p>}
-        {notice && !actionError && <p style={successStyle}>{notice}</p>}
-      </div>
-      {actionError && (
-        <p role="alert" style={errorStyle}>
-          {actionError}
-        </p>
-      )}
-    </section>
-  )
-}
+const NEW_KEY = '__new__'
+const LIVE_KEY = '__live__'
 
 type EditorProps = {
-  messages: string[]
-  intervalMinutes: number
-  configError: string | null
-  saved: boolean
-  onSave: (messages: string[], intervalMinutes: number) => Promise<void>
-  onEdit: () => void
-  templates: BotTemplate[]
-  templateError: string | null
-  onSaveTemplate: (template: BotTemplate) => Promise<boolean>
-  // 「編集」で読み込んだテンプレート。入力欄の初期値にし、名前も登録欄に入力しておく
-  loaded: BotTemplate | null
-  onCancelLoad: () => void
+  draft: Draft
+  busy: boolean
+  error: string | null
+  onSave: (d: Draft) => void
+  onCancel: () => void
 }
 
-// 間隔と文言は一緒に保存するので、1 つの枠にまとめる。テンプレートへの登録も、この入力欄の内容を使う
-function ConfigEditor({
-  messages,
-  intervalMinutes,
-  configError,
-  saved,
-  onSave,
-  onEdit,
-  templates,
-  templateError,
-  onSaveTemplate,
-  loaded,
-  onCancelLoad,
-}: EditorProps) {
-  const [drafts, setDrafts] = useState(loaded?.messages ?? messages)
-  const [interval, setInterval] = useState(loaded?.intervalMinutes ?? intervalMinutes)
-  const [templateName, setTemplateName] = useState(loaded?.name ?? '')
-  const [templateNotice, setTemplateNotice] = useState<string | null>(null)
+// 1 行の中で開く入力欄。名前・間隔・文言をまとめて保存する
+function TemplateEditor({ draft, busy, error, onSave, onCancel }: EditorProps) {
+  const [name, setName] = useState(draft.name)
+  const [messages, setMessages] = useState(draft.messages)
+  const [interval, setInterval] = useState(draft.intervalMinutes)
 
-  const filled = drafts.every((m) => m.trim() !== '')
-  const quota = postsPerHour(drafts.length, interval) >= QUOTA_WARNING_POSTS_PER_HOUR
-  const edit = (next: string[]) => {
-    onEdit()
-    setTemplateNotice(null)
-    setDrafts(next)
-  }
+  const filled = messages.every((m) => m.trim() !== '')
+  const named = name.trim() !== ''
+  const quota = postsPerHour(messages.length, interval) >= QUOTA_WARNING_POSTS_PER_HOUR
 
   return (
-    <div style={dividerStyle}>
-      {loaded && (
-        <div
-          style={{
-            display: 'flex',
-            gap: '12px',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            marginBottom: '14px',
-            padding: '10px 12px',
-            borderLeft: '3px solid var(--c-accent-2)',
-            background: 'var(--c-bg-3)',
-          }}
-        >
-          <p style={{ flex: 1, fontSize: '13px', color: 'var(--c-ink)' }}>
-            <strong>「{loaded.name}」を編集中です。</strong>
-            「今の内容を登録」で上書きします。「保存」を押すまで、投稿の内容は変わりません
-          </p>
+    <div style={{ display: 'grid', gap: '12px' }}>
+      <label style={{ fontSize: '13px', color: 'var(--c-ink)' }}>
+        <span style={subTitleStyle}>名前</span>{' '}
+        <input
+          type="text"
+          className="input-rule"
+          aria-label="テンプレートの名前"
+          placeholder="例: 雑談配信用"
+          value={name}
+          maxLength={MAX_TEMPLATE_NAME_LENGTH}
+          onChange={(e) => setName(e.target.value)}
+          style={{ width: '60%' }}
+        />
+      </label>
+
+      <div>
+        <label style={{ fontSize: '13px', color: 'var(--c-ink)' }}>
+          <span style={subTitleStyle}>間隔</span>{' '}
+          <select
+            className={SELECT_CLASS}
+            value={interval}
+            onChange={(e) => setInterval(Number(e.target.value))}
+          >
+            {INTERVALS.map((m) => (
+              <option key={m} value={m}>
+                {m} 分
+              </option>
+            ))}
+          </select>
+        </label>
+        <p style={{ marginTop: '6px', fontSize: '13px', color: 'var(--c-ink)' }}>
+          {formatPostTimes(interval)}
+        </p>
+      </div>
+
+      <div>
+        <h4 style={subTitleStyle}>文言</h4>
+        <ol style={{ paddingLeft: '20px', fontSize: '13px', display: 'grid', gap: '6px' }}>
+          {messages.map((m, i) => (
+            <li key={i}>
+              <input
+                type="text"
+                className="input-rule"
+                aria-label={`文言 ${i + 1}`}
+                value={m}
+                maxLength={MAX_MESSAGE_LENGTH}
+                onChange={(e) =>
+                  setMessages(messages.map((d, j) => (j === i ? e.target.value : d)))
+                }
+                style={{ width: 'calc(100% - 88px)' }}
+              />{' '}
+              <LoadingButton
+                variant="outline"
+                size="sm"
+                ariaLabel={`文言 ${i + 1} を削除`}
+                disabled={messages.length <= 1}
+                style={subtleButtonStyle}
+                onClick={() => setMessages(messages.filter((_, j) => j !== i))}
+              >
+                削除
+              </LoadingButton>
+            </li>
+          ))}
+        </ol>
+        <div style={{ marginTop: '8px' }}>
           <LoadingButton
             variant="outline"
             size="sm"
-            ariaLabel="編集をやめる"
+            ariaLabel="文言を追加"
+            disabled={messages.length >= MAX_MESSAGES}
             style={subtleButtonStyle}
-            onClick={onCancelLoad}
+            onClick={() => setMessages([...messages, ''])}
           >
-            編集をやめる
+            文言を追加
           </LoadingButton>
         </div>
-      )}
-      <h3 style={subTitleStyle}>投稿する時刻</h3>
-      <label style={{ fontSize: '13px', color: 'var(--c-ink)' }}>
-        間隔{' '}
-        <select
-          className={SELECT_CLASS}
-          value={interval}
-          onChange={(e) => {
-            onEdit()
-            setTemplateNotice(null)
-            setInterval(Number(e.target.value))
-          }}
-        >
-          {INTERVALS.map((m) => (
-            <option key={m} value={m}>
-              {m} 分
-            </option>
-          ))}
-        </select>
-      </label>
-      <p style={{ marginTop: '6px', fontSize: '13px', color: 'var(--c-ink)' }}>
-        {formatPostTimes(interval)}
-      </p>
+      </div>
 
-      <h3 style={{ ...subTitleStyle, marginTop: '16px' }}>投稿する文言</h3>
-      <ol style={{ paddingLeft: '20px', fontSize: '13px', display: 'grid', gap: '6px' }}>
-        {drafts.map((m, i) => (
-          <li key={i}>
-            <input
-              type="text"
-              className="input-rule"
-              aria-label={`文言 ${i + 1}`}
-              value={m}
-              maxLength={MAX_MESSAGE_LENGTH}
-              onChange={(e) => edit(drafts.map((d, j) => (j === i ? e.target.value : d)))}
-              style={{ width: 'calc(100% - 88px)' }}
-            />{' '}
-            <LoadingButton
-              variant="outline"
-              size="sm"
-              ariaLabel={`文言 ${i + 1} を削除`}
-              disabled={drafts.length <= 1}
-              style={subtleButtonStyle}
-              onClick={() => edit(drafts.filter((_, j) => j !== i))}
-            >
-              削除
-            </LoadingButton>
-          </li>
-        ))}
-      </ol>
-      <div
-        style={{
-          marginTop: '10px',
-          display: 'flex',
-          gap: '8px',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-        }}
-      >
-        <LoadingButton
-          variant="outline"
-          ariaLabel="文言を追加"
-          disabled={drafts.length >= MAX_MESSAGES}
-          style={subtleButtonStyle}
-          onClick={() => edit([...drafts, ''])}
-        >
-          文言を追加
-        </LoadingButton>
+      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
         <LoadingButton
           ariaLabel="保存"
-          disabled={!filled}
+          disabled={!filled || !named || busy}
           onClick={() =>
-            onSave(
-              drafts.map((d) => d.trim()),
-              interval,
-            )
+            onSave({
+              ...draft,
+              name: name.trim(),
+              messages: messages.map((m) => m.trim()),
+              intervalMinutes: interval,
+            })
           }
         >
           保存
         </LoadingButton>
-        {saved && (
-          <span style={{ ...successStyle, marginTop: 0 }}>
-            保存しました。この後の回から、この内容で投稿します
+        <LoadingButton
+          variant="outline"
+          ariaLabel="キャンセル"
+          disabled={busy}
+          style={subtleButtonStyle}
+          onClick={onCancel}
+        >
+          キャンセル
+        </LoadingButton>
+        {draft.inUse && (
+          <span style={{ fontSize: '12px', color: 'var(--c-ink-dim)' }}>
+            保存すると、投稿の内容もこの内容に切り替えます
           </span>
         )}
       </div>
-      {!filled && <p style={warnStyle}>空の文言は保存できません</p>}
+      {!named && <p style={{ ...warnStyle, marginTop: 0 }}>名前を入力してください</p>}
+      {!filled && <p style={{ ...warnStyle, marginTop: 0 }}>空の文言は保存できません</p>}
       {quota && (
-        <p style={warnStyle}>
-          この間隔と件数だと 1 時間に {postsPerHour(drafts.length, interval)}{' '}
+        <p style={{ ...warnStyle, marginTop: 0 }}>
+          この間隔と件数だと 1 時間に {postsPerHour(messages.length, interval)}{' '}
           件投稿します。長時間の配信では、YouTube の API の 1 日の上限を超えることがあります
         </p>
       )}
-      {configError && (
-        <p role="alert" style={errorStyle}>
-          {configError}
+      {error && (
+        <p role="alert" style={{ ...errorStyle, marginTop: 0 }}>
+          {error}
         </p>
       )}
-
-      <div style={dividerStyle}>
-        <h3 style={subTitleStyle}>テンプレートに登録</h3>
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          <input
-            type="text"
-            className="input-rule"
-            aria-label="テンプレートの名前"
-            placeholder="名前 (例: 麻雀配信用)。同じ名前なら上書きします"
-            value={templateName}
-            maxLength={MAX_TEMPLATE_NAME_LENGTH}
-            onChange={(e) => setTemplateName(e.target.value)}
-            style={{ flex: 1 }}
-          />
-          <LoadingButton
-            variant="outline"
-            ariaLabel="今の内容をテンプレートに登録"
-            style={subtleButtonStyle}
-            disabled={
-              !filled ||
-              templateName.trim() === '' ||
-              (templates.length >= MAX_TEMPLATES &&
-                !templates.some((t) => t.name === templateName.trim()))
-            }
-            onClick={async () => {
-              const name = templateName.trim()
-              const entry = {
-                name,
-                messages: drafts.map((d) => d.trim()),
-                intervalMinutes: interval,
-              }
-              const exists = templates.some((t) => t.name === name)
-              if (await onSaveTemplate(entry)) {
-                setTemplateName('')
-                setTemplateNotice(
-                  exists ? `「${name}」を今の内容で上書きしました` : `「${name}」を登録しました`,
-                )
-              }
-            }}
-          >
-            今の内容を登録
-          </LoadingButton>
-        </div>
-        {templateNotice && !templateError && <p style={successStyle}>{templateNotice}</p>}
-        {templateError && (
-          <p role="alert" style={errorStyle}>
-            {templateError}
-          </p>
-        )}
-      </div>
     </div>
   )
 }
@@ -585,23 +280,17 @@ type Props = {
 }
 
 export function BotSettingsTab({ status, videoId }: Props) {
-  const {
-    settings,
-    error,
-    configError,
-    templateError,
-    toggle,
-    saveConfig,
-    saveTemplate,
-    applyTemplate,
-    deleteTemplate,
-  } = useBotSettings(`${status ?? ''}|${videoId ?? ''}`)
-  // 保存すると入力欄が作り直されるので、「保存しました」の表示の状態は親のこの component で管理する
-  const [saved, setSaved] = useState(false)
-  // 入力欄に保存していない変更があるか。保存や切り替えで入力欄が作り直されたら false にする
-  const [dirty, setDirty] = useState(false)
-  // 「編集」で入力欄へ読み込んだテンプレート。seq は同じテンプレートを読み込み直したときにも入力欄を作り直すために使う
-  const [loaded, setLoaded] = useState<{ template: BotTemplate; seq: number } | null>(null)
+  const { settings, error, toggle, applyTemplate, putTemplate, deleteTemplate } = useBotSettings(
+    `${status ?? ''}|${videoId ?? ''}`,
+  )
+  // 一度に開く入力欄は 1 行だけ。開いている間は、ほかの行の操作を無効にして書きかけが消えないようにする
+  const [editing, setEditing] = useState<Draft | null>(null)
+  const [editError, setEditError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  // 通信中は全部のボタンを無効にし、続けて押した操作の応答の順序が入れ替わらないようにする
+  const [busy, setBusy] = useState(false)
 
   if (!settings) {
     return (
@@ -617,6 +306,14 @@ export function BotSettingsTab({ status, videoId }: Props) {
     )
   }
 
+  const templates = settings.templates ?? []
+  const liveMatches = templates.some((t) =>
+    sameContent(t, settings.messages, settings.intervalMinutes),
+  )
+  // 投稿が実際に動くときだけ、次の投稿時刻を案内する
+  const posting = settings.enabled && settings.live
+  const locked = busy || editing !== null
+
   // オンのときは、配信が終わっていてもオフにできるようにする
   const disabled = !settings.enabled && (!settings.live || !settings.available)
   // 使えない理由があるときは理由だけを表示し、使えるときだけ投稿の条件を表示する
@@ -625,6 +322,145 @@ export function BotSettingsTab({ status, videoId }: Props) {
     : !settings.live && !settings.enabled
       ? '配信中だけオンにできます'
       : null
+
+  const clearMessages = () => {
+    setNotice(null)
+    setActionError(null)
+    setConfirmDelete(null)
+  }
+
+  const startEdit = (d: Draft) => {
+    clearMessages()
+    setEditError(null)
+    setEditing(d)
+  }
+
+  const whenPosted = (intervalMinutes: number) =>
+    posting
+      ? `次の投稿は ${nextPostTime(intervalMinutes, new Date())} です`
+      : 'bot をオンにした後の回から、この内容で投稿します'
+
+  const apply = async (t: BotTemplate) => {
+    clearMessages()
+    setBusy(true)
+    const r = await applyTemplate(t)
+    setBusy(false)
+    if (r === null) setNotice(`「${t.name}」に切り替えました。${whenPosted(t.intervalMinutes)}`)
+    else setActionError(withReason(`「${t.name}」に切り替えできませんでした`, r))
+  }
+
+  const remove = async (t: BotTemplate) => {
+    if (confirmDelete !== t.name) {
+      setNotice(null)
+      setActionError(null)
+      setConfirmDelete(t.name)
+      return
+    }
+    clearMessages()
+    setBusy(true)
+    const r = await deleteTemplate(t.name)
+    setBusy(false)
+    if (r === null) setNotice(`「${t.name}」を削除しました`)
+    else setActionError(withReason(`「${t.name}」を削除できませんでした`, r))
+  }
+
+  // テンプレートを保存する。名前を変えたら元の名前を削除し、投稿中の行なら投稿の内容も切り替える
+  const save = async (d: Draft) => {
+    if (templates.some((t) => t.name === d.name && t.name !== d.originalName)) {
+      setEditError(`「${d.name}」という名前のテンプレートがすでにあります`)
+      return
+    }
+    const entry = { name: d.name, messages: d.messages, intervalMinutes: d.intervalMinutes }
+    setEditError(null)
+    setBusy(true)
+    const fail = (message: string, r: string) => {
+      setBusy(false)
+      setEditError(withReason(message, r))
+    }
+    let r = await putTemplate(entry)
+    if (r !== null) return fail('テンプレートを保存できませんでした', r)
+    if (d.originalName !== null && d.originalName !== d.name) {
+      r = await deleteTemplate(d.originalName)
+      if (r !== null)
+        return fail(
+          `「${d.name}」は保存しましたが、元の「${d.originalName}」を削除できませんでした`,
+          r,
+        )
+    }
+    if (d.inUse) {
+      r = await applyTemplate(entry)
+      if (r !== null)
+        return fail(`「${d.name}」は保存しましたが、投稿の内容を切り替えできませんでした`, r)
+    }
+    setBusy(false)
+    setEditing(null)
+    setNotice(
+      d.inUse
+        ? `「${d.name}」を保存しました。${whenPosted(d.intervalMinutes)}`
+        : `「${d.name}」を保存しました`,
+    )
+  }
+
+  const rowStyle = (inUse: boolean, first: boolean): React.CSSProperties => ({
+    padding: '12px',
+    borderTop: first ? 'none' : '1px solid var(--c-line)',
+    borderLeft: `3px solid ${inUse ? 'var(--c-accent-2)' : 'transparent'}`,
+    background: inUse ? 'var(--c-bg-3)' : 'transparent',
+  })
+
+  const summary = (
+    name: string,
+    t: { messages: string[]; intervalMinutes: number },
+    inUse: boolean,
+    listLabel: string,
+  ) => (
+    <div style={{ flex: 1, minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
+        <span style={{ fontSize: '15px', fontWeight: 700, color: 'var(--c-ink)' }}>{name}</span>
+        <span style={{ fontSize: '12px', color: 'var(--c-ink-dim)' }}>
+          {t.intervalMinutes} 分ごと
+        </span>
+        {inUse && (
+          <span
+            style={{
+              fontFamily: 'var(--f-mono)',
+              fontSize: '11px',
+              fontWeight: 700,
+              letterSpacing: '0.08em',
+              color: 'var(--c-accent-2)',
+            }}
+          >
+            ● 使用中
+          </span>
+        )}
+      </div>
+      <ol
+        aria-label={listLabel}
+        style={{
+          margin: '4px 0 0',
+          paddingLeft: '20px',
+          fontSize: '12px',
+          color: 'var(--c-ink-dim)',
+          overflowWrap: 'anywhere',
+        }}
+      >
+        {t.messages.map((m, i) => (
+          <li key={i}>{m}</li>
+        ))}
+      </ol>
+    </div>
+  )
+
+  const editor = (d: Draft) => (
+    <TemplateEditor
+      key={d.key}
+      draft={d}
+      busy={busy}
+      error={editError}
+      onSave={(next) => void save(next)}
+      onCancel={() => setEditing(null)}
+    />
+  )
 
   return (
     <div className="space-y-4">
@@ -661,59 +497,137 @@ export function BotSettingsTab({ status, videoId }: Props) {
         )}
       </Card>
 
-      {/* テンプレートの一覧と入力欄は「編集」と「登録」で行き来するので、1 つの枠にまとめる */}
-      <Card label="POSTS" title="投稿の内容">
-        <TemplateSwitcher
-          templates={settings.templates ?? []}
-          messages={settings.messages}
-          intervalMinutes={settings.intervalMinutes}
-          dirty={dirty}
-          enabled={settings.enabled && settings.live}
-          onApply={async (t) => {
-            const reason = await applyTemplate(t)
-            if (reason === null) {
-              setDirty(false)
-              setSaved(false)
-              setLoaded(null)
-            }
-            return reason
-          }}
-          onDelete={deleteTemplate}
-          onLoad={(t) => {
-            setLoaded((prev) => ({ template: t, seq: (prev?.seq ?? 0) + 1 }))
-            setSaved(false)
-            // 投稿中の内容と違うものを読み込んだら、保存していない書きかけとして扱う
-            setDirty(!sameContent(t, settings.messages, settings.intervalMinutes))
-          }}
-        />
+      {/* 投稿の内容は「使用中」のテンプレート。テンプレートの編集はその行の中で行う */}
+      <Card label="TEMPLATES" title="投稿するテンプレート">
+        <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+          {!liveMatches && (
+            <li style={rowStyle(true, true)}>
+              {editing?.key === LIVE_KEY ? (
+                editor(editing)
+              ) : (
+                <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                  {summary('名前なし', settings, true, '投稿中の文言')}
+                  <LoadingButton
+                    variant="outline"
+                    ariaLabel="投稿中の内容に名前を付けて登録"
+                    disabled={locked || templates.length >= MAX_TEMPLATES}
+                    style={subtleButtonStyle}
+                    onClick={() =>
+                      startEdit({
+                        key: LIVE_KEY,
+                        originalName: null,
+                        name: '',
+                        messages: settings.messages,
+                        intervalMinutes: settings.intervalMinutes,
+                        inUse: true,
+                      })
+                    }
+                  >
+                    名前を付けて登録
+                  </LoadingButton>
+                </div>
+              )}
+            </li>
+          )}
+          {templates.map((t, idx) => {
+            const inUse = sameContent(t, settings.messages, settings.intervalMinutes)
+            return (
+              <li key={t.name} style={rowStyle(inUse, liveMatches && idx === 0)}>
+                {editing?.key === t.name ? (
+                  editor(editing)
+                ) : (
+                  <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                    {summary(t.name, t, inUse, `テンプレート ${t.name} の文言`)}
+                    {!inUse && (
+                      <LoadingButton
+                        ariaLabel={`テンプレート ${t.name} を使う`}
+                        disabled={locked}
+                        onClick={() => apply(t)}
+                      >
+                        使う
+                      </LoadingButton>
+                    )}
+                    <LoadingButton
+                      variant="outline"
+                      size="sm"
+                      ariaLabel={`テンプレート ${t.name} を編集`}
+                      disabled={locked}
+                      style={subtleButtonStyle}
+                      onClick={() =>
+                        startEdit({
+                          key: t.name,
+                          originalName: t.name,
+                          name: t.name,
+                          messages: t.messages,
+                          intervalMinutes: t.intervalMinutes,
+                          inUse,
+                        })
+                      }
+                    >
+                      編集
+                    </LoadingButton>
+                    <LoadingButton
+                      variant="outline"
+                      size="sm"
+                      ariaLabel={
+                        confirmDelete === t.name
+                          ? `テンプレート ${t.name} を本当に削除`
+                          : `テンプレート ${t.name} を削除`
+                      }
+                      disabled={locked}
+                      style={confirmDelete === t.name ? dangerButtonStyle : subtleButtonStyle}
+                      onClick={() => remove(t)}
+                    >
+                      {confirmDelete === t.name ? '本当に削除' : '削除'}
+                    </LoadingButton>
+                  </div>
+                )}
+              </li>
+            )
+          })}
+          {editing?.key === NEW_KEY && (
+            <li style={rowStyle(false, false)}>
+              {editor(editing)}
+            </li>
+          )}
+        </ul>
 
-        <ConfigEditor
-          key={`${settings.intervalMinutes}|${JSON.stringify(settings.messages)}|${loaded?.seq ?? 0}`}
-          messages={settings.messages}
-          intervalMinutes={settings.intervalMinutes}
-          configError={configError}
-          saved={saved}
-          onSave={async (m, i) => {
-            const ok = await saveConfig(m, i)
-            setSaved(ok)
-            if (ok) {
-              setDirty(false)
-              setLoaded(null)
-            }
-          }}
-          onEdit={() => {
-            setSaved(false)
-            setDirty(true)
-          }}
-          templates={settings.templates ?? []}
-          templateError={templateError}
-          onSaveTemplate={saveTemplate}
-          loaded={loaded?.template ?? null}
-          onCancelLoad={() => {
-            setLoaded(null)
-            setDirty(false)
-          }}
-        />
+        {editing?.key !== NEW_KEY && (
+          <div style={{ marginTop: '12px' }}>
+            <LoadingButton
+              variant="outline"
+              ariaLabel="テンプレートを追加"
+              disabled={locked || templates.length >= MAX_TEMPLATES}
+              style={subtleButtonStyle}
+              onClick={() =>
+                startEdit({
+                  key: NEW_KEY,
+                  originalName: null,
+                  name: '',
+                  messages: [''],
+                  intervalMinutes: DEFAULT_INTERVAL,
+                  inUse: false,
+                })
+              }
+            >
+              + テンプレートを追加
+            </LoadingButton>
+            {templates.length >= MAX_TEMPLATES && (
+              <p style={noteStyle}>テンプレートは {MAX_TEMPLATES} 件まで登録できます</p>
+            )}
+          </div>
+        )}
+
+        {/* 2 回押しの確認と操作の結果は、画面の読み上げでも伝わるように status にする */}
+        <div role="status">
+          {confirmDelete && <p style={warnStyle}>もう一度押すと「{confirmDelete}」を削除します</p>}
+          {notice && !actionError && <p style={successStyle}>{notice}</p>}
+        </div>
+        {actionError && (
+          <p role="alert" style={errorStyle}>
+            {actionError}
+          </p>
+        )}
       </Card>
     </div>
   )
