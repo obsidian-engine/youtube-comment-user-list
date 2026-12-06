@@ -57,6 +57,7 @@ export function HistoryCommentSearch({ comments }: HistoryCommentSearchProps) {
       >
         {filtered.length} / {comments.length} 件
       </div>
+      {/* 日付をまたぐ配信があるので月日を表示し、読み上げないので「済」の列は渡さない */}
       <CommentList comments={filtered} showDate maxHeight="384px" />
     </section>
   )

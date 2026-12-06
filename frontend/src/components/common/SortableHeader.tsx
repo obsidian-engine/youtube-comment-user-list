@@ -6,14 +6,16 @@ interface SortableHeaderProps {
   label: string
   order: SortOrder
   onToggle: () => void
-  // label は「▼ 新しい順」の文言まで表示する。arrow は列の幅が狭い表のために矢印だけを表示する
+  // label は「▼ 新しい順」の文言まで表示する
+  // arrow は列の幅が狭い表のために矢印だけを表示する
   variant: 'label' | 'arrow'
   // 列の幅と見出しの固定は表ごとに違うので、使う側が書式に含めて渡す
   style: CSSProperties
 }
 
 const buttonStyle: CSSProperties = {
-  // 見出しの文字の見た目を引き継ぐ。outline は打ち消さず、キーボードで移動したときの枠を表示する
+  // 見出しの文字の見た目を引き継ぐ
+  // outline は打ち消さず、キーボードで移動したときの枠を表示する
   font: 'inherit',
   color: 'inherit',
   letterSpacing: 'inherit',

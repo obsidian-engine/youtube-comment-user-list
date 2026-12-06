@@ -14,7 +14,8 @@ const emojiStyle: React.CSSProperties = {
   whiteSpace: 'nowrap',
 }
 
-// コメント本文を表示する。絵文字の記法は枠で囲み、普通の文字と区別できるようにする
+// コメント本文を表示する
+// 絵文字の記法は枠で囲み、普通の文字と区別できるようにする
 export function CommentMessage({ message }: { message: string }) {
   return (
     <>

@@ -1,8 +1,8 @@
 export type MessagePart = { type: 'text'; text: string } | { type: 'emoji'; name: string }
 
-// YouTube の API は、YouTube 独自の絵文字とメンバー限定の絵文字を画像ではなく `:face-blue-smiling:` や
-// `:_kusaa:` の文字で返す。画像の URL は返らないので、名前だけを取り出して画面で区別して表示する。
-// 名前は英字か `_` で始まるものに限定し、「10:30:」のような時刻の数字を絵文字と誤って判定しないようにする
+// YouTube の API は、独自の絵文字とメンバー限定の絵文字を `:face-blue-smiling:` や `:_kusaa:` の文字で返す
+// 画像の URL は返らないので、名前だけを取り出して画面で区別して表示する
+// 名前は英字か `_` で始まるものに限定し、「10:30:」のような時刻の数字を絵文字と判定しないようにする
 const SHORTCODE = /:(_?[A-Za-z][A-Za-z0-9_-]*):/g
 
 export function splitEmojiShortcodes(message: string): MessagePart[] {

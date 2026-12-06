@@ -10,11 +10,15 @@ interface CommentRowProps {
 }
 
 export function CommentRow({ comment, index, showDate = false, check }: CommentRowProps) {
-  const time = new Date(comment.publishedAt).toLocaleString('ja-JP', {
-    ...(showDate ? { month: '2-digit', day: '2-digit' } : {}),
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  const date = new Date(comment.publishedAt)
+  // 日付として読めない値は、整形せずにそのまま表示する
+  const time = Number.isNaN(date.getTime())
+    ? comment.publishedAt
+    : date.toLocaleString('ja-JP', {
+        ...(showDate ? { month: '2-digit', day: '2-digit' } : {}),
+        hour: '2-digit',
+        minute: '2-digit',
+      })
   const isChecked = check?.isChecked ?? false
 
   const rowBg = isChecked

@@ -170,8 +170,7 @@ export default function App() {
 
             <CommentList
               comments={visibleComments}
-              isChecked={checkState.isChecked}
-              onToggle={checkState.toggle}
+              check={{ isChecked: checkState.isChecked, onToggle: checkState.toggle }}
               isLoading={commentSearch.isLoading}
             />
           </>

@@ -7,11 +7,10 @@ import { TABLE_HEAD_STYLE } from '../../utils/styles'
 
 interface CommentListProps {
   comments: Comment[]
-  // 渡したときだけ「済」の列を表示する。履歴の画面は読み上げないので渡さない
-  isChecked?: (id: string) => boolean
-  onToggle?: (id: string) => void
+  // 渡したときだけ「済」の列を表示する
+  check?: { isChecked: (id: string) => boolean; onToggle: (id: string) => void }
   isLoading?: boolean
-  // 履歴は日付をまたぐ配信もあるので、時刻に月日を含める
+  // 時刻に月日を含める
   showDate?: boolean
   // 指定すると表の中だけをスクロールさせ、見出しを上に固定する
   maxHeight?: string
@@ -21,15 +20,13 @@ const thStyle: React.CSSProperties = { ...TABLE_HEAD_STYLE, textAlign: 'center' 
 
 export function CommentList({
   comments,
-  isChecked,
-  onToggle,
+  check,
   isLoading = false,
   showDate = false,
   maxHeight,
 }: CommentListProps) {
   const [order, setOrder] = useState<CommentSortOrder>('newest')
   const sortedComments = useMemo(() => sortComments(comments, order), [comments, order])
-  const checkable = isChecked !== undefined && onToggle !== undefined
   const headStyle: React.CSSProperties =
     maxHeight === undefined ? thStyle : { ...thStyle, position: 'sticky', top: 0, zIndex: 1 }
 
@@ -41,7 +38,7 @@ export function CommentList({
       <table className="w-full table-fixed" style={{ fontSize: '14px', lineHeight: 1.7 }}>
         <thead>
           <tr>
-            {checkable && <th style={{ ...headStyle, width: '80px' }}>済</th>}
+            {check && <th style={{ ...headStyle, width: '80px' }}>済</th>}
             <SortableHeader
               label="時刻"
               order={order}
@@ -61,8 +58,11 @@ export function CommentList({
               index={i}
               showDate={showDate}
               check={
-                checkable
-                  ? { isChecked: isChecked(comment.id), onToggle: () => onToggle(comment.id) }
+                check
+                  ? {
+                      isChecked: check.isChecked(comment.id),
+                      onToggle: () => check.onToggle(comment.id),
+                    }
                   : undefined
               }
             />

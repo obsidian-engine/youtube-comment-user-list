@@ -47,24 +47,26 @@ describe('CommentList', () => {
     unmount()
 
     const onToggle = vi.fn()
-    render(<CommentList comments={[older]} isChecked={() => false} onToggle={onToggle} />)
+    render(<CommentList comments={[older]} check={{ isChecked: () => false, onToggle }} />)
     expect(screen.getByRole('columnheader', { name: '済' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('checkbox', { name: '読み上げ済み' }))
     expect(onToggle).toHaveBeenCalledWith('c1')
   })
 
   test('月日の表示を指定したときだけ、時刻に月日を含める', () => {
-    const expected = new Date(older.publishedAt).toLocaleString('ja-JP', {
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
     const { unmount } = render(<CommentList comments={[older]} />)
-    expect(screen.queryByText(expected)).not.toBeInTheDocument()
+    expect(screen.getByText(/^\d{2}:\d{2}$/)).toBeInTheDocument()
     unmount()
 
     render(<CommentList comments={[older]} showDate />)
-    expect(screen.getByText(expected)).toBeInTheDocument()
+    expect(screen.getByText(/^\d{2}\/\d{2} \d{2}:\d{2}$/)).toBeInTheDocument()
+  })
+  test('日付として読めない投稿時刻は、そのまま表示して最も古い位置に並べる', () => {
+    render(
+      <CommentList
+        comments={[{ ...older, id: 'bad', displayName: '不明な人', publishedAt: '' }, newer]}
+      />,
+    )
+    expect(rowNames()).toEqual(['新しい人', '不明な人'])
   })
 })
