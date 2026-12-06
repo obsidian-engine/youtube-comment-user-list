@@ -56,6 +56,8 @@ describe('自動返信のチェックボックス', () => {
     fireEvent.click(box)
     expect(window.confirm).toHaveBeenCalledTimes(1)
     expect(box).toBeChecked()
+    // 保存の通信は非同期で送られるので、待ってから送られていないことを確かめる
+    await new Promise((r) => setTimeout(r, 50))
     expect(putCalled).toBe(false)
   })
 
