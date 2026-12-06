@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import { describe, test, expect, vi } from 'vitest'
-import { CommentList } from '../CommentTab/CommentList'
+import { CommentList } from '../common/CommentList'
 import type { Comment } from '../../utils/api'
 
 const older: Comment = {

@@ -1,5 +1,5 @@
 import type { Comment } from '../../utils/api'
-import { CommentMessage } from '../common/CommentMessage'
+import { CommentMessage } from './CommentMessage'
 
 interface CommentRowProps {
   comment: Comment
