@@ -12,7 +12,7 @@ import { Toast } from './components/Toast'
 import { Tabs } from './components/Tabs'
 import type { TabType } from './components/Tabs'
 import { CommentControls } from './components/CommentTab/CommentControls'
-import { CommentList } from './components/CommentTab/CommentList'
+import { CommentList } from './components/common/CommentList'
 import { LogPanel } from './components/LogPanel'
 import { HelpPanel } from './components/HelpPanel'
 import { HistoryTab } from './components/HistoryTab'
@@ -170,8 +170,7 @@ export default function App() {
 
             <CommentList
               comments={visibleComments}
-              isChecked={checkState.isChecked}
-              onToggle={checkState.toggle}
+              check={{ isChecked: checkState.isChecked, onToggle: checkState.toggle }}
               isLoading={commentSearch.isLoading}
             />
           </>

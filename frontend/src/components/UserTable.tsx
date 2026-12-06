@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useCallback } from 'react'
 import { Tooltip } from './Tooltip'
 import { isJapaneseTextTooLong, truncateJapaneseText } from '../utils/textUtils'
-import { SELECT_CLASS } from '../utils/styles'
+import { SELECT_CLASS, TABLE_HEAD_STYLE } from '../utils/styles'
 import { useReplyTargets } from '../hooks/useReplyTargets'
 import { ReplyTargetCheckbox, ReplyTargetError } from './ReplyTargetCheckbox'
 
@@ -210,17 +210,7 @@ function SortButton({ field, currentSort, onSort, children }: SortButtonProps) {
   )
 }
 
-const thStyle: React.CSSProperties = {
-  padding: '12px 16px',
-  fontFamily: 'var(--f-mono)',
-  fontWeight: 700,
-  fontSize: '11px',
-  letterSpacing: '0.18em',
-  textTransform: 'uppercase',
-  color: '#fff',
-  textAlign: 'center',
-  background: 'var(--c-ink)',
-}
+const thStyle: React.CSSProperties = { ...TABLE_HEAD_STYLE, textAlign: 'center' }
 
 export function UserTable({
   users,
