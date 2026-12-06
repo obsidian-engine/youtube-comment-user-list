@@ -492,3 +492,118 @@ func (a *API) GetVideoLiveDetails(ctx context.Context, videoID string) (port.Vid
 	}
 	return details, nil
 }
+
+// GetUploadsPlaylistIDs はチャンネルIDからアップロード一覧のIDを一括取得します (最大50件)。
+// 応答に含まれないチャンネルは結果の map に含めません。取得に失敗したときは、ログに記録して捨てずに、分類したエラーを返します。
+func (a *API) GetUploadsPlaylistIDs(ctx context.Context, channelIDs []string) (map[string]string, error) {
+	if len(channelIDs) == 0 {
+		return map[string]string{}, nil
+	}
+	if a.APIKey == "" {
+		return nil, errors.New("youtube api key is required")
+	}
+	service, err := youtube.NewService(ctx, option.WithAPIKey(a.APIKey))
+	if err != nil {
+		return nil, err
+	}
+	response, err := service.Channels.List([]string{"contentDetails"}).Id(strings.Join(channelIDs, ",")).Context(ctx).Do()
+	if err != nil {
+		return nil, classifyAPIError(err)
+	}
+	return uploadsPlaylistIDs(response.Items), nil
+}
+
+// ListUploadVideoIDs はアップロード一覧の新しい順に、最大 maxResults 件の動画IDを返します。
+// 動画が 0 本のチャンネルは一覧が見つからない応答を返すため、0 件と nil を返します。
+func (a *API) ListUploadVideoIDs(ctx context.Context, playlistID string, maxResults int64) ([]string, error) {
+	if a.APIKey == "" {
+		return nil, errors.New("youtube api key is required")
+	}
+	service, err := youtube.NewService(ctx, option.WithAPIKey(a.APIKey))
+	if err != nil {
+		return nil, err
+	}
+	response, err := service.PlaylistItems.List([]string{"contentDetails"}).PlaylistId(playlistID).MaxResults(maxResults).Context(ctx).Do()
+	if isPlaylistNotFound(err) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, classifyAPIError(err)
+	}
+	ids := make([]string, 0, len(response.Items))
+	for _, item := range response.Items {
+		if item.ContentDetails != nil && item.ContentDetails.VideoId != "" {
+			ids = append(ids, item.ContentDetails.VideoId)
+		}
+	}
+	return ids, nil
+}
+
+// GetUploadedVideos は動画IDから動画の詳細を一括取得します (最大50件)。削除か非公開の動画は結果に含まれません。
+func (a *API) GetUploadedVideos(ctx context.Context, videoIDs []string) ([]port.UploadedVideo, error) {
+	if len(videoIDs) == 0 {
+		return []port.UploadedVideo{}, nil
+	}
+	if a.APIKey == "" {
+		return nil, errors.New("youtube api key is required")
+	}
+	service, err := youtube.NewService(ctx, option.WithAPIKey(a.APIKey))
+	if err != nil {
+		return nil, err
+	}
+	response, err := service.Videos.List([]string{"snippet", "liveStreamingDetails"}).Id(strings.Join(videoIDs, ",")).Context(ctx).Do()
+	if err != nil {
+		return nil, classifyAPIError(err)
+	}
+	return toUploadedVideos(ctx, response.Items), nil
+}
+
+func isPlaylistNotFound(err error) bool {
+	var gErr *googleapi.Error
+	return errors.As(err, &gErr) && extractReason(gErr) == "playlistNotFound"
+}
+
+func uploadsPlaylistIDs(items []*youtube.Channel) map[string]string {
+	result := make(map[string]string, len(items))
+	for _, item := range items {
+		if item.ContentDetails == nil || item.ContentDetails.RelatedPlaylists == nil || item.ContentDetails.RelatedPlaylists.Uploads == "" {
+			continue
+		}
+		result[item.Id] = item.ContentDetails.RelatedPlaylists.Uploads
+	}
+	return result
+}
+
+func toUploadedVideos(ctx context.Context, items []*youtube.Video) []port.UploadedVideo {
+	videos := make([]port.UploadedVideo, 0, len(items))
+	for _, item := range items {
+		v := port.UploadedVideo{VideoID: item.Id}
+		if item.Snippet != nil {
+			v.ChannelTitle = item.Snippet.ChannelTitle
+			v.Title = item.Snippet.Title
+		}
+		if d := item.LiveStreamingDetails; d != nil {
+			v.ScheduledStartTime = parseVideoTime(ctx, item.Id, "scheduledStartTime", d.ScheduledStartTime)
+			v.ActualStartTime = parseVideoTime(ctx, item.Id, "actualStartTime", d.ActualStartTime)
+			v.ActualEndTime = parseVideoTime(ctx, item.Id, "actualEndTime", d.ActualEndTime)
+			if d.ConcurrentViewers > 0 {
+				viewers := d.ConcurrentViewers
+				v.ConcurrentViewers = &viewers
+			}
+		}
+		videos = append(videos, v)
+	}
+	return videos
+}
+
+func parseVideoTime(ctx context.Context, videoID, field, s string) time.Time {
+	if s == "" {
+		return time.Time{}
+	}
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		logging.Log(ctx, "warn", "YOUTUBE_API", "Failed to parse %s %q for video %s: %v", field, s, videoID, err)
+		return time.Time{}
+	}
+	return t
+}

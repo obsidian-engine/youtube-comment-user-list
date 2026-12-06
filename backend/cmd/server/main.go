@@ -123,6 +123,7 @@ func main() {
 		GetHistory:     getHistory,
 		StartOrReserve: ucStartOrReserve,
 		ReplyTargets:   &usecase.ReplyTargets{Store: replyTargetStore, Clock: clock},
+		LiveNow:        &usecase.LiveNow{Targets: replyTargetStore, YouTube: yt, Clock: clock},
 		BotSettings:    &usecase.BotSettingsUsecase{Store: botSettingsStore, State: state, Clock: clock, Scheduler: scheduler},
 		Scheduler:      scheduler,
 	}

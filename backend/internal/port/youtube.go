@@ -33,6 +33,28 @@ type VideoLiveDetails struct {
 	IsLiveContent      bool      // liveStreamingDetails != nil なら true
 }
 
+// UploadedVideo はアップロード一覧の動画のうち、配信中かどうかの判定と一覧の表示に使う項目を表します。
+type UploadedVideo struct {
+	VideoID            string
+	ChannelTitle       string
+	Title              string
+	ScheduledStartTime time.Time // liveStreamingDetails.scheduledStartTime (未指定なら zero)
+	ActualStartTime    time.Time // liveStreamingDetails.actualStartTime (未開始なら zero)
+	ActualEndTime      time.Time // liveStreamingDetails.actualEndTime (未終了なら zero)
+	ConcurrentViewers  *uint64   // 人数を非公開にした配信と 0 人の配信は YouTube の応答で区別できないため、どちらも nil
+}
+
+// YouTubeUploadsPort はチャンネルのアップロード一覧から配信中の動画を探す YouTube API 呼び出しを抽象化します。
+// どの操作も YouTube を 1 回だけ呼びます。ID は 50 件以下で渡します。
+type YouTubeUploadsPort interface {
+	// チャンネルIDからアップロード一覧のIDを一括取得します。該当するチャンネルが無いIDはマップに含まれません。
+	GetUploadsPlaylistIDs(ctx context.Context, channelIDs []string) (map[string]string, error)
+	// アップロード一覧の新しい順に、最大 maxResults 件の動画IDを返します。一覧が見つからないときは 0 件と nil を返します。
+	ListUploadVideoIDs(ctx context.Context, playlistID string, maxResults int64) ([]string, error)
+	// 動画IDから動画の詳細を一括取得します。削除か非公開の動画は結果に含まれません。
+	GetUploadedVideos(ctx context.Context, videoIDs []string) ([]UploadedVideo, error)
+}
+
 // YouTubePort は YouTube API 呼び出しを抽象化します。
 type YouTubePort interface {
 	// 指定 videoID の activeLiveChatId と動画メタデータを取得します。

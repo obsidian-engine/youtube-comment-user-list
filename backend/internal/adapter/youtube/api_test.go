@@ -14,6 +14,7 @@ import (
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/domain"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/port"
 	"google.golang.org/api/googleapi"
+	"google.golang.org/api/youtube/v3"
 )
 
 // モックHTTPサーバーのレスポンス構造体
@@ -824,5 +825,115 @@ func TestClassifyListError(t *testing.T) {
 				t.Errorf("wrapped error not preserved")
 			}
 		})
+	}
+}
+
+func TestIsPlaylistNotFound(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{
+			name: "404 playlistNotFound は一覧が見つからない",
+			err: &googleapi.Error{
+				Code:   404,
+				Errors: []googleapi.ErrorItem{{Reason: "playlistNotFound"}},
+			},
+			want: true,
+		},
+		{
+			name: "404 videoNotFound は一覧が見つからないとは扱わない",
+			err: &googleapi.Error{
+				Code:   404,
+				Errors: []googleapi.ErrorItem{{Reason: "videoNotFound"}},
+			},
+			want: false,
+		},
+		{
+			name: "403 quotaExceeded は取得の失敗",
+			err: &googleapi.Error{
+				Code:   403,
+				Errors: []googleapi.ErrorItem{{Reason: "quotaExceeded"}},
+			},
+			want: false,
+		},
+		{
+			name: "googleapi 以外のエラーは取得の失敗",
+			err:  errors.New("network error"),
+			want: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := isPlaylistNotFound(tt.err); got != tt.want {
+				t.Errorf("isPlaylistNotFound() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestUploadsPlaylistIDs(t *testing.T) {
+	items := []*youtube.Channel{
+		{Id: "UCa", ContentDetails: &youtube.ChannelContentDetails{RelatedPlaylists: &youtube.ChannelContentDetailsRelatedPlaylists{Uploads: "UUa"}}},
+		{Id: "UCnoDetails"},
+		{Id: "UCnoUploads", ContentDetails: &youtube.ChannelContentDetails{RelatedPlaylists: &youtube.ChannelContentDetailsRelatedPlaylists{}}},
+	}
+	got := uploadsPlaylistIDs(items)
+	if len(got) != 1 || got["UCa"] != "UUa" {
+		t.Fatalf("uploadsPlaylistIDs() = %v, want map[UCa:UUa]", got)
+	}
+}
+
+func TestToUploadedVideos(t *testing.T) {
+	items := []*youtube.Video{
+		{
+			Id:      "live",
+			Snippet: &youtube.VideoSnippet{ChannelId: "UCa", ChannelTitle: "name", Title: "title"},
+			LiveStreamingDetails: &youtube.VideoLiveStreamingDetails{
+				ScheduledStartTime: "2026-12-06T09:55:00Z",
+				ActualStartTime:    "2026-12-06T10:00:00Z",
+				ConcurrentViewers:  42,
+			},
+		},
+		{
+			Id:      "hidden",
+			Snippet: &youtube.VideoSnippet{ChannelId: "UCa"},
+			LiveStreamingDetails: &youtube.VideoLiveStreamingDetails{
+				ActualStartTime: "2026-12-06T10:00:00Z",
+				ActualEndTime:   "2026-12-06T11:00:00Z",
+			},
+		},
+		{Id: "upload", Snippet: &youtube.VideoSnippet{ChannelId: "UCa"}},
+		{
+			Id:                   "broken",
+			LiveStreamingDetails: &youtube.VideoLiveStreamingDetails{ActualStartTime: "2026/12/06 10:00"},
+		},
+	}
+	got := toUploadedVideos(context.Background(), items)
+	if len(got) != 4 {
+		t.Fatalf("len = %d, want 4", len(got))
+	}
+	live := got[0]
+	wantStart := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	wantScheduled := time.Date(2026, 12, 6, 9, 55, 0, 0, time.UTC)
+	if live.VideoID != "live" || live.ChannelTitle != "name" || live.Title != "title" || !live.ScheduledStartTime.Equal(wantScheduled) || !live.ActualStartTime.Equal(wantStart) || !live.ActualEndTime.IsZero() {
+		t.Errorf("live = %+v", live)
+	}
+	if live.ConcurrentViewers == nil || *live.ConcurrentViewers != 42 {
+		t.Errorf("live.ConcurrentViewers = %v, want 42", live.ConcurrentViewers)
+	}
+	if got[1].ConcurrentViewers != nil {
+		t.Errorf("人数 0 は値なしにする: %v", *got[1].ConcurrentViewers)
+	}
+	if got[1].ActualEndTime.IsZero() {
+		t.Errorf("hidden.ActualEndTime is zero")
+	}
+	if !got[2].ActualStartTime.IsZero() || got[2].ConcurrentViewers != nil {
+		t.Errorf("upload = %+v", got[2])
+	}
+	if !got[3].ActualStartTime.IsZero() {
+		t.Errorf("読み取れない時刻は zero にする: %v", got[3].ActualStartTime)
 	}
 }

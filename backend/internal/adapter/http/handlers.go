@@ -31,6 +31,7 @@ type Handlers struct {
 	ListHistory    *usecase.ListHistorySnapshots
 	GetHistory     *usecase.GetHistorySnapshot
 	ReplyTargets   *usecase.ReplyTargets
+	LiveNow        *usecase.LiveNow
 	BotSettings    *usecase.BotSettingsUsecase
 	Scheduler      *usecase.ScheduledPoster
 }
@@ -47,6 +48,22 @@ type ReplyTargetResponse struct {
 // ReplyTargetListResponse は GET /reply-targets の応答。
 type ReplyTargetListResponse struct {
 	Targets []ReplyTargetResponse `json:"targets"`
+}
+
+// LiveStreamResponse は配信中の配信 1 件の応答。人数を非公開にした配信と 0 人の配信では concurrentViewers を省く。
+type LiveStreamResponse struct {
+	ChannelID         string    `json:"channelId"`
+	ChannelName       string    `json:"channelName"`
+	Title             string    `json:"title"`
+	URL               string    `json:"url"`
+	StartedAt         time.Time `json:"startedAt"`
+	ConcurrentViewers *uint64   `json:"concurrentViewers,omitempty"`
+}
+
+// LiveNowResponse は GET /live-now の応答。
+type LiveNowResponse struct {
+	Streams          []LiveStreamResponse `json:"streams"`
+	UnconfirmedCount int                  `json:"unconfirmedCount"`
 }
 
 // StatusResponse represents the response for /status endpoint
@@ -334,6 +351,33 @@ func NewRouter(h *Handlers, frontendOrigin string, apiKey string) stdhttp.Handle
 		resp := ReplyTargetListResponse{Targets: make([]ReplyTargetResponse, len(targets))}
 		for i, t := range targets {
 			resp.Targets[i] = ReplyTargetResponse{ChannelID: t.ChannelID, SetAt: t.SetAt}
+		}
+		render.JSON(w, r, resp)
+	})
+
+	r.Get("/live-now", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		collector := collectorFromRequest(r)
+		out, err := h.LiveNow.List(r.Context())
+		if errors.Is(err, usecase.ErrLiveNowTargetsUnavailable) {
+			log.Printf("[LIVE_NOW] List error: %v", err)
+			renderInternalErrorWithCollector(w, r, "Failed to load reply targets", collector)
+			return
+		}
+		if err != nil {
+			log.Printf("[LIVE_NOW] List error: %v", err)
+			renderUsecaseError(w, r, err, "Failed to check live streams", collector, StatusBadGateway, "bad_gateway")
+			return
+		}
+		resp := LiveNowResponse{Streams: make([]LiveStreamResponse, len(out.Streams)), UnconfirmedCount: out.UnconfirmedCount}
+		for i, s := range out.Streams {
+			resp.Streams[i] = LiveStreamResponse{
+				ChannelID:         s.ChannelID,
+				ChannelName:       s.ChannelName,
+				Title:             s.Title,
+				URL:               "https://www.youtube.com/watch?v=" + s.VideoID,
+				StartedAt:         s.StartedAt,
+				ConcurrentViewers: s.ConcurrentViewers,
+			}
 		}
 		render.JSON(w, r, resp)
 	})
