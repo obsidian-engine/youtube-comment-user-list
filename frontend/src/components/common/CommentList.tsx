@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { CommentRow } from './CommentRow'
 import type { Comment } from '../../utils/api'
 import { sortComments, type CommentSortOrder } from '../../utils/sortComments'
+import { TABLE_HEAD_STYLE } from '../../utils/styles'
 
 interface CommentListProps {
   comments: Comment[]
@@ -15,17 +16,7 @@ interface CommentListProps {
   maxHeight?: string
 }
 
-const thStyle: React.CSSProperties = {
-  padding: '12px 16px',
-  fontFamily: 'var(--f-mono)',
-  fontWeight: 700,
-  fontSize: '11px',
-  letterSpacing: '0.18em',
-  textTransform: 'uppercase',
-  color: '#fff',
-  background: 'var(--c-ink)',
-  textAlign: 'center',
-}
+const thStyle: React.CSSProperties = { ...TABLE_HEAD_STYLE, textAlign: 'center' }
 
 export function CommentList({
   comments,

@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react'
 import type { HistorySummary } from '../../utils/api'
 import { formatSnapshotSavedAt } from '../../hooks/useAppState'
+import { TABLE_HEAD_STYLE } from '../../utils/styles'
 
 interface HistoryListProps {
   snapshots: HistorySummary[]
@@ -17,17 +18,7 @@ function toLocalDateString(savedAt: string): string {
   return `${year}-${month}-${day}`
 }
 
-const thStyle: React.CSSProperties = {
-  padding: '12px 16px',
-  fontFamily: 'var(--f-mono)',
-  fontWeight: 700,
-  fontSize: '11px',
-  letterSpacing: '0.18em',
-  textTransform: 'uppercase',
-  color: '#fff',
-  background: 'var(--c-ink)',
-  textAlign: 'center',
-}
+const thStyle: React.CSSProperties = { ...TABLE_HEAD_STYLE, textAlign: 'center' }
 
 const inputStyle: React.CSSProperties = {
   padding: '6px 10px',

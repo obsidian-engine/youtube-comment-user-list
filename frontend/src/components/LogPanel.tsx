@@ -1,4 +1,5 @@
 import type { LogEntry, LogLevel } from '../hooks/useLogEntries'
+import { TABLE_HEAD_STYLE } from '../utils/styles'
 
 interface LogPanelProps {
   entries: LogEntry[]
@@ -16,17 +17,7 @@ function formatTime(date: Date): string {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
-const thStyle: React.CSSProperties = {
-  padding: '12px 16px',
-  fontFamily: 'var(--f-mono)',
-  fontWeight: 700,
-  fontSize: '11px',
-  letterSpacing: '0.18em',
-  textTransform: 'uppercase',
-  color: '#fff',
-  background: 'var(--c-ink)',
-  textAlign: 'center',
-}
+const thStyle: React.CSSProperties = { ...TABLE_HEAD_STYLE, textAlign: 'center' }
 
 export function LogPanel({ entries, onClear }: LogPanelProps) {
   return (
