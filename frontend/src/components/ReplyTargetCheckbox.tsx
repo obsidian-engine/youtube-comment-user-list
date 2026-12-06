@@ -6,6 +6,7 @@ interface ReplyTargetCheckboxProps {
 }
 
 // 自動返信の対象にするかを切り替えるチェックボックス
+// 外すときだけ確認する。付けるのは誤りにくく、誤って付けても害が小さいため
 export function ReplyTargetCheckbox({
   channelId,
   displayName,
@@ -16,7 +17,15 @@ export function ReplyTargetCheckbox({
     <input
       type="checkbox"
       checked={checked}
-      onChange={() => onToggle(channelId)}
+      onChange={() => {
+        if (
+          checked &&
+          !window.confirm(`${displayName}さんを自動返信の対象から外します。よろしいですか?`)
+        ) {
+          return
+        }
+        onToggle(channelId)
+      }}
       title="初めてのコメントに bot が自動で返信する"
       aria-label={`${displayName}さんを自動返信の対象にする`}
       style={{ flexShrink: 0, cursor: 'pointer', accentColor: 'var(--c-ink)' }}

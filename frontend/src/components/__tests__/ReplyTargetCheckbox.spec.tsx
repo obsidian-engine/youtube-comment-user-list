@@ -9,6 +9,11 @@ const users = [{ channelId: 'UCabc', displayName: 'Alice', commentCount: 1 }]
 describe('自動返信のチェックボックス', () => {
   beforeEach(() => {
     resetReplyTargetsForTest()
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
   })
 
   it('保存済みのフラグがオンで表示され、クリックで解除を保存する', async () => {
@@ -29,6 +34,46 @@ describe('自動返信のチェックボックス', () => {
     fireEvent.click(box)
     await waitFor(() => expect(saved).toBe(false))
     expect(box).not.toBeChecked()
+    expect(window.confirm).toHaveBeenCalledTimes(1)
+  })
+
+  it('外す確認で取り消したら、保存せずオンのままにする', async () => {
+    vi.mocked(window.confirm).mockReturnValue(false)
+    let putCalled = false
+    server.use(
+      http.get('*/reply-targets', () =>
+        HttpResponse.json({ targets: [{ channelId: 'UCabc', setAt: '2026-11-25T00:00:00Z' }] }),
+      ),
+      http.put('*/reply-targets/:channelId', () => {
+        putCalled = true
+        return HttpResponse.json({ enabled: false })
+      }),
+    )
+    render(<UserTable users={users} />)
+    const box = screen.getByRole('checkbox', { name: 'Aliceさんを自動返信の対象にする' })
+    await waitFor(() => expect(box).toBeChecked())
+
+    fireEvent.click(box)
+    expect(window.confirm).toHaveBeenCalledTimes(1)
+    expect(box).toBeChecked()
+    expect(putCalled).toBe(false)
+  })
+
+  it('付けるときは確認せずに保存する', async () => {
+    let saved: boolean | null = null
+    server.use(
+      http.get('*/reply-targets', () => HttpResponse.json({ targets: [] })),
+      http.put('*/reply-targets/:channelId', async ({ request }) => {
+        saved = ((await request.json()) as { enabled: boolean }).enabled
+        return HttpResponse.json({ enabled: saved })
+      }),
+    )
+    render(<UserTable users={users} />)
+    const box = screen.getByRole('checkbox', { name: 'Aliceさんを自動返信の対象にする' })
+
+    fireEvent.click(box)
+    await waitFor(() => expect(saved).toBe(true))
+    expect(window.confirm).not.toHaveBeenCalled()
   })
 
   it('保存に失敗したら元の状態に戻し、失敗を表示する', async () => {
