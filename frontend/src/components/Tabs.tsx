@@ -7,50 +7,40 @@ interface TabsProps {
   onTabChange: (tab: TabType) => void
 }
 
-const TABS: TabType[] = ['users', 'bot', 'live', 'comments', 'votes', 'logs', 'history', 'help']
+interface TabGroup {
+  label: string
+  main?: boolean
+  tabs: { id: TabType; label: string }[]
+}
+
+// 配信の間に開く順に左から並べる。「配信中」タブは配信の最後に開くので、配信のグループの右端に並べる
+const TAB_GROUPS: TabGroup[] = [
+  {
+    label: '配信で使う',
+    main: true,
+    tabs: [
+      { id: 'users', label: '名前読み上げ' },
+      { id: 'votes', label: '投票' },
+      { id: 'comments', label: 'コメント検索' },
+      { id: 'live', label: '配信中' },
+    ],
+  },
+  { label: '振り返り', tabs: [{ id: 'history', label: '履歴' }] },
+  {
+    label: '設定と管理',
+    tabs: [
+      { id: 'bot', label: 'Bot 設定' },
+      { id: 'logs', label: 'ログ' },
+      { id: 'help', label: 'ヘルプ' },
+    ],
+  },
+]
+
+// 矢印キーで移る順を表示の順から作り、並びを変えたときに両者がずれないようにする
+const TABS: TabType[] = TAB_GROUPS.flatMap((g) => g.tabs.map((t) => t.id))
 
 export function Tabs({ activeTab, onTabChange }: TabsProps) {
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([])
-
-  const baseStyle: React.CSSProperties = {
-    fontFamily: 'var(--f-mono)',
-    fontSize: '11px',
-    letterSpacing: '0.08em',
-    background: 'transparent',
-    border: 'none',
-    borderBottomWidth: '3px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'transparent',
-    padding: '10px 16px 8px',
-    cursor: 'pointer',
-    transition: 'color 0.15s, border-color 0.15s',
-  }
-
-  const activeStyle: React.CSSProperties = {
-    ...baseStyle,
-    color: 'var(--c-ink)',
-    fontWeight: 600,
-    borderBottomColor: 'var(--c-accent)',
-  }
-
-  const inactiveStyle: React.CSSProperties = {
-    ...baseStyle,
-    color: 'var(--c-ink-dim)',
-    fontWeight: 500,
-  }
-
-  const tabStyle = (tab: TabType) => (activeTab === tab ? activeStyle : inactiveStyle)
-
-  const tabs: { id: TabType; label: string }[] = [
-    { id: 'users', label: '名前読み上げ' },
-    { id: 'bot', label: 'Bot 設定' },
-    { id: 'live', label: '配信中' },
-    { id: 'comments', label: 'コメント検索' },
-    { id: 'votes', label: '投票' },
-    { id: 'logs', label: 'ログ' },
-    { id: 'history', label: '履歴' },
-    { id: 'help', label: 'ヘルプ' },
-  ]
 
   const handleKeyDown = (e: React.KeyboardEvent, index: number) => {
     let nextIndex = index
@@ -65,44 +55,39 @@ export function Tabs({ activeTab, onTabChange }: TabsProps) {
   }
 
   return (
-    <div
-      role="tablist"
-      style={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        gap: '0',
-        borderBottom: '1px solid var(--c-line-strong)',
-        width: '100%',
-      }}
-    >
-      {tabs.map((t, i) => (
-        <button
-          key={t.id}
-          ref={(el) => {
-            buttonRefs.current[i] = el
-          }}
-          role="tab"
-          aria-selected={activeTab === t.id}
-          tabIndex={activeTab === t.id ? 0 : -1}
-          onClick={() => onTabChange(t.id)}
-          onKeyDown={(e) => handleKeyDown(e, i)}
-          style={tabStyle(t.id)}
-          onMouseEnter={(e) => {
-            if (activeTab !== t.id) {
-              (e.currentTarget as HTMLButtonElement).style.borderBottomColor =
-                'rgba(10, 10, 15, 0.25)'
-              ;(e.currentTarget as HTMLButtonElement).style.color = 'var(--c-ink)'
-            }
-          }}
-          onMouseLeave={(e) => {
-            if (activeTab !== t.id) {
-              (e.currentTarget as HTMLButtonElement).style.borderBottomColor = 'transparent'
-              ;(e.currentTarget as HTMLButtonElement).style.color = 'var(--c-ink-dim)'
-            }
-          }}
+    <div role="tablist" className="tabbar">
+      {TAB_GROUPS.map((group) => (
+        <div
+          key={group.label}
+          className={group.main ? 'tabbar__group tabbar__group--main' : 'tabbar__group'}
         >
-          {t.label}
-        </button>
+          <span className="tabbar__label" aria-hidden="true">
+            {group.label}
+          </span>
+          <div className="tabbar__tabs">
+            {group.tabs.map((t) => {
+              const index = TABS.indexOf(t.id)
+              const selected = activeTab === t.id
+              return (
+                <button
+                  key={t.id}
+                  ref={(el) => {
+                    buttonRefs.current[index] = el
+                  }}
+                  type="button"
+                  role="tab"
+                  className="tabbar__tab"
+                  aria-selected={selected}
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => onTabChange(t.id)}
+                  onKeyDown={(e) => handleKeyDown(e, index)}
+                >
+                  {t.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
       ))}
     </div>
   )

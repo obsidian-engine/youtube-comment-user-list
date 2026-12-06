@@ -219,6 +219,63 @@ body::before {
 }
 
 /* ================================================================
+   Tab bar — section-head groups (ink rule + label above each group)
+   ================================================================ */
+.tabbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px 28px;
+  width: 100%;
+  border-bottom: 1px solid var(--c-line-strong);
+}
+.tabbar__group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-top: 2px solid var(--c-ink);
+}
+.tabbar__group--main { border-top-color: var(--c-accent); }
+.tabbar__label {
+  padding: 6px 0 2px;
+  font-family: var(--f-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--c-ink-mute);
+  white-space: nowrap;
+}
+.tabbar__group--main .tabbar__label {
+  color: var(--c-accent);
+  font-weight: 700;
+}
+.tabbar__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+}
+/* 日本語の字形を持たない等幅の書体を避け、本文と同じ書体で表示する */
+.tabbar__tab {
+  margin-bottom: -1px;
+  padding: 8px 10px 9px;
+  background: transparent;
+  border: none;
+  border-bottom: 3px solid transparent;
+  font-family: var(--f-body);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--c-ink-mute);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+.tabbar__tabs .tabbar__tab:first-child { padding-left: 0; }
+.tabbar__tab:hover { color: var(--c-ink); }
+.tabbar__tab[aria-selected="true"] {
+  color: var(--c-ink);
+  border-bottom-color: var(--c-accent);
+}
+
+/* ================================================================
    Utility
    ================================================================ */
 .truncate-1 {
