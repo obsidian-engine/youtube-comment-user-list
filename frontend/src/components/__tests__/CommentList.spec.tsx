@@ -64,9 +64,10 @@ describe('CommentList', () => {
   test('日付として読めない投稿時刻は、そのまま表示して最も古い位置に並べる', () => {
     render(
       <CommentList
-        comments={[{ ...older, id: 'bad', displayName: '不明な人', publishedAt: '' }, newer]}
+        comments={[{ ...older, id: 'bad', displayName: '不明な人', publishedAt: 'invalid' }, newer]}
       />,
     )
     expect(rowNames()).toEqual(['新しい人', '不明な人'])
+    expect(screen.getByText('invalid')).toBeInTheDocument()
   })
 })

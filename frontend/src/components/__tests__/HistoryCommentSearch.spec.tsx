@@ -31,6 +31,14 @@ describe('HistoryCommentSearch', () => {
 
     expect(screen.getByText('1 / 2 件')).toBeInTheDocument()
     expect(screen.getAllByRole('row')).toHaveLength(2)
+    expect(screen.getByText('おつかれさま')).toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: '済' })).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('コメント検索キーワード'), {
+      target: { value: 'こんばんは' },
+    })
+
+    expect(screen.getByText('1 / 2 件')).toBeInTheDocument()
+    expect(screen.getByText('りんご')).toBeInTheDocument()
   })
 })
