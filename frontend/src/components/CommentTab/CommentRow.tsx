@@ -3,15 +3,18 @@ import type { Comment } from '../../utils/api'
 interface CommentRowProps {
   comment: Comment
   index: number
-  isChecked: boolean
-  onToggle: () => void
+  showDate?: boolean
+  // 渡さないときは「済」の列を表示しない
+  check?: { isChecked: boolean; onToggle: () => void }
 }
 
-export function CommentRow({ comment, index, isChecked, onToggle }: CommentRowProps) {
-  const time = new Date(comment.publishedAt).toLocaleTimeString('ja-JP', {
+export function CommentRow({ comment, index, showDate = false, check }: CommentRowProps) {
+  const time = new Date(comment.publishedAt).toLocaleString('ja-JP', {
+    ...(showDate ? { month: '2-digit', day: '2-digit' } : {}),
     hour: '2-digit',
     minute: '2-digit',
   })
+  const isChecked = check?.isChecked ?? false
 
   const rowBg = isChecked
     ? 'rgba(45, 122, 63, 0.06)'
@@ -28,20 +31,22 @@ export function CommentRow({ comment, index, isChecked, onToggle }: CommentRowPr
         transition: 'background 0.15s',
       }}
     >
-      <td style={{ padding: '10px 16px', textAlign: 'center' }}>
-        <input
-          type="checkbox"
-          checked={isChecked}
-          onChange={onToggle}
-          style={{
-            width: '16px',
-            height: '16px',
-            cursor: 'pointer',
-            accentColor: 'var(--c-accent-2)',
-          }}
-          aria-label="読み上げ済み"
-        />
-      </td>
+      {check && (
+        <td style={{ padding: '10px 16px', textAlign: 'center' }}>
+          <input
+            type="checkbox"
+            checked={isChecked}
+            onChange={check.onToggle}
+            style={{
+              width: '16px',
+              height: '16px',
+              cursor: 'pointer',
+              accentColor: 'var(--c-accent-2)',
+            }}
+            aria-label="読み上げ済み"
+          />
+        </td>
+      )}
       <td
         style={{
           padding: '10px 16px',

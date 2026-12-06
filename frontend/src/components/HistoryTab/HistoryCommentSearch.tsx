@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react'
 import type { Comment } from '../../utils/api'
+import { CommentList } from '../CommentTab/CommentList'
 
 interface HistoryCommentSearchProps {
   comments: Comment[]
@@ -16,13 +17,6 @@ export function HistoryCommentSearch({ comments }: HistoryCommentSearchProps) {
       (c) => c.message.toLowerCase().includes(lower) || c.displayName.toLowerCase().includes(lower),
     )
   }, [comments, keyword])
-
-  const formatDate = (iso: string): string => {
-    const d = new Date(iso)
-    if (isNaN(d.getTime())) return iso
-    const pad = (n: number) => String(n).padStart(2, '0')
-    return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-  }
 
   return (
     <section
@@ -50,15 +44,8 @@ export function HistoryCommentSearch({ comments }: HistoryCommentSearchProps) {
         onChange={(e) => setKeyword(e.target.value)}
         placeholder="キーワードで絞り込み"
         aria-label="コメント検索キーワード"
-        style={{
-          width: '100%',
-          padding: '9px 12px',
-          background: 'var(--c-bg)',
-          border: '1px solid var(--c-line-strong)',
-          color: 'var(--c-ink)',
-          fontFamily: 'var(--f-mono)',
-          fontSize: '13px',
-        }}
+        className="input-rule"
+        style={{ width: '100%' }}
       />
       <div
         style={{
@@ -70,70 +57,7 @@ export function HistoryCommentSearch({ comments }: HistoryCommentSearchProps) {
       >
         {filtered.length} / {comments.length} 件
       </div>
-      {filtered.length === 0 ? (
-        <p
-          style={{
-            padding: '16px 0',
-            textAlign: 'center',
-            fontFamily: 'var(--f-mono)',
-            fontSize: '12px',
-            color: 'var(--c-ink-mute)',
-          }}
-        >
-          コメントがありません
-        </p>
-      ) : (
-        <ul
-          style={{
-            maxHeight: '384px',
-            overflowY: 'auto',
-          }}
-        >
-          {filtered.map((c) => (
-            <li
-              key={c.id}
-              style={{
-                padding: '10px 0',
-                borderBottom: '1px solid var(--c-line)',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '8px',
-                  marginBottom: '2px',
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: '13px',
-                    fontWeight: 500,
-                    color: 'var(--c-ink)',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {c.displayName}
-                </span>
-                <span
-                  style={{
-                    fontFamily: 'var(--f-mono)',
-                    fontSize: '11px',
-                    color: 'var(--c-ink-mute)',
-                    flexShrink: 0,
-                  }}
-                >
-                  {formatDate(c.publishedAt)}
-                </span>
-              </div>
-              <p style={{ fontSize: '13px', color: 'var(--c-ink-dim)' }}>{c.message}</p>
-            </li>
-          ))}
-        </ul>
-      )}
+      <CommentList comments={filtered} showDate maxHeight="384px" />
     </section>
   )
 }
