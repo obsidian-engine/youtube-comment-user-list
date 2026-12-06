@@ -105,6 +105,11 @@ export const handlers = [
     return HttpResponse.json({ enabled: body.enabled })
   }),
 
+  // 配信中の一覧
+  http.get('*/live-now', () => {
+    return HttpResponse.json({ streams: [], unconfirmedCount: 0 })
+  }),
+
   // 定期投稿 bot の設定
   http.get('*/bot-settings', () => {
     return HttpResponse.json(botView())

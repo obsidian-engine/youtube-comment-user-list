@@ -3,7 +3,7 @@ import { describe, test, expect, vi } from 'vitest'
 import { Tabs } from '../Tabs'
 import type { TabType } from '../Tabs'
 
-const TABS: TabType[] = ['users', 'bot', 'comments', 'votes', 'logs', 'history', 'help']
+const TABS: TabType[] = ['users', 'bot', 'live', 'comments', 'votes', 'logs', 'history', 'help']
 
 describe('Tabs', () => {
   test('アクティブタブに aria-selected=true が付く', () => {
@@ -19,10 +19,17 @@ describe('Tabs', () => {
     expect(inactiveBtn).toHaveAttribute('tabIndex', '-1')
   })
 
-  test('Bot 設定のタブが名前読み上げの隣にある', () => {
+  test('先頭から「名前読み上げ」「Bot 設定」「配信中」の順に並ぶ', () => {
     render(<Tabs activeTab="users" onTabChange={vi.fn()} />)
     const labels = screen.getAllByRole('tab').map((t) => t.textContent)
-    expect(labels.slice(0, 2)).toEqual(['名前読み上げ', 'Bot 設定'])
+    expect(labels.slice(0, 3)).toEqual(['名前読み上げ', 'Bot 設定', '配信中'])
+  })
+
+  test('Bot 設定のタブで ArrowRight を押すと配信中のタブに移る', () => {
+    const onChange = vi.fn()
+    render(<Tabs activeTab="bot" onTabChange={onChange} />)
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Bot 設定' }), { key: 'ArrowRight' })
+    expect(onChange).toHaveBeenCalledWith('live')
   })
 
   test('ArrowRight で次のタブに onTabChange が呼ばれる', () => {

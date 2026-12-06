@@ -30,6 +30,12 @@ describe('api proxy', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('forwards the live-now path', async () => {
+    const res = await proxy.fetch(new Request('https://app.example.com/api/proxy?path=live-now'))
+    expect(res.status).toBe(200)
+    expect(fetchMock.mock.calls[0][0]).toBe('https://backend.example.com/live-now')
+  })
+
   it('forwards the bot templates path', async () => {
     const res = await proxy.fetch(
       new Request('https://app.example.com/api/proxy?path=bot-settings/templates', { method: 'PUT', body: '{"name":"a","messages":["b"],"intervalMinutes":20}' }),

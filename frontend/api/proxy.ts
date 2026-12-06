@@ -14,6 +14,7 @@ const ALLOWED_PATHS = [
   /^history\/snapshots(\/[A-Za-z0-9_-]+)?$/,
   /^reply-targets(\/[A-Za-z0-9_-]+)?$/,
   /^bot-settings(\/config|\/templates(\/delete)?)?$/,
+  /^live-now$/,
 ]
 
 export default {

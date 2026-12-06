@@ -248,6 +248,26 @@ export async function getReplyTargets(signal?: AbortSignal): Promise<ReplyTarget
   return body.targets ?? []
 }
 
+export type LiveStream = {
+  channelId: string
+  channelName: string
+  title: string
+  url: string
+  startedAt: string
+  // 人数が非公開の配信と 0 人の配信では、サーバが項目を省く
+  concurrentViewers?: number
+}
+
+export type LiveNowResponse = {
+  streams: LiveStream[]
+  unconfirmedCount: number
+}
+
+export async function getLiveNow(signal?: AbortSignal): Promise<LiveNowResponse> {
+  const res = await fetch(`${BASE}/live-now`, { signal })
+  return json<LiveNowResponse>(res)
+}
+
 export async function putReplyTarget(channelId: string, enabled: boolean): Promise<void> {
   const res = await fetch(`${BASE}/reply-targets/${encodeURIComponent(channelId)}`, {
     method: 'PUT',

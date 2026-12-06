@@ -17,6 +17,7 @@ import { LogPanel } from './components/LogPanel'
 import { HelpPanel } from './components/HelpPanel'
 import { HistoryTab } from './components/HistoryTab'
 import { BotSettingsTab } from './components/BotSettingsTab'
+import { LiveNowTab } from './components/LiveNowTab'
 import { PollControls } from './components/PollTab/PollControls'
 import { PollResults } from './components/PollTab/PollResults'
 import { usePollCount, POLL_INTERVAL_SEC } from './hooks/usePollCount'
@@ -207,6 +208,8 @@ export default function App() {
         )}
 
         {activeTab === 'bot' && <BotSettingsTab status={state.status} videoId={state.currentVideoId} />}
+
+        {activeTab === 'live' && <LiveNowTab />}
 
         {activeTab === 'history' && <HistoryTab />}
 

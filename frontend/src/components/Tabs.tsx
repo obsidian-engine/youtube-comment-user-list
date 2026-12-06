@@ -1,13 +1,13 @@
 import { useRef } from 'react'
 
-export type TabType = 'users' | 'bot' | 'comments' | 'votes' | 'logs' | 'history' | 'help'
+export type TabType = 'users' | 'bot' | 'live' | 'comments' | 'votes' | 'logs' | 'history' | 'help'
 
 interface TabsProps {
   activeTab: TabType
   onTabChange: (tab: TabType) => void
 }
 
-const TABS: TabType[] = ['users', 'bot', 'comments', 'votes', 'logs', 'history', 'help']
+const TABS: TabType[] = ['users', 'bot', 'live', 'comments', 'votes', 'logs', 'history', 'help']
 
 export function Tabs({ activeTab, onTabChange }: TabsProps) {
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([])
@@ -44,6 +44,7 @@ export function Tabs({ activeTab, onTabChange }: TabsProps) {
   const tabs: { id: TabType; label: string }[] = [
     { id: 'users', label: '名前読み上げ' },
     { id: 'bot', label: 'Bot 設定' },
+    { id: 'live', label: '配信中' },
     { id: 'comments', label: 'コメント検索' },
     { id: 'votes', label: '投票' },
     { id: 'logs', label: 'ログ' },
