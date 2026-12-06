@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react'
 import type { VoteCounts, VoteVoters } from '../../utils/countVotes'
+import { CommentMessage } from '../common/CommentMessage'
 
 interface PollResultsProps {
   keywords: string[]
@@ -308,7 +309,7 @@ export function PollResults({
                                       wordBreak: 'break-word',
                                     }}
                                   >
-                                    {v.message}
+                                    <CommentMessage message={v.message} />
                                   </td>
                                 </tr>
                               ))}

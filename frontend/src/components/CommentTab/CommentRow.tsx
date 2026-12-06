@@ -1,4 +1,5 @@
 import type { Comment } from '../../utils/api'
+import { CommentMessage } from '../common/CommentMessage'
 
 interface CommentRowProps {
   comment: Comment
@@ -75,7 +76,7 @@ export function CommentRow({ comment, index, showDate = false, check }: CommentR
           color: 'var(--c-ink-dim)',
         }}
       >
-        {comment.message}
+        <CommentMessage message={comment.message} />
       </td>
     </tr>
   )
