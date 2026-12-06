@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, fireEvent, act, within } from '@testing-library/react'
 import { vi, beforeEach, afterEach, describe, test, expect } from 'vitest'
 import { LiveNowTab } from '../LiveNowTab'
 import type { UseLiveNowReturn } from '../../hooks/useLiveNow'
@@ -80,7 +80,8 @@ describe('LiveNowTab', () => {
     mockUseLiveNow.mockReturnValue({ ...base, streams: [withViewers, withoutViewers] })
     render(<LiveNowTab />)
 
-    expect(screen.getByText('チャンネル A')).toBeInTheDocument()
+    // 名前は配信者のボタンにも表示されるので、表の中だけを確かめる
+    expect(within(screen.getByRole('table')).getByText('チャンネル A')).toBeInTheDocument()
     expect(screen.getByText('雑談配信')).toBeInTheDocument()
     expect(screen.getByText('19:05')).toBeInTheDocument()
     expect(screen.getByText('12,345')).toBeInTheDocument()
@@ -170,7 +171,12 @@ describe('LiveNowTab', () => {
   })
 
   test('上限の超過のときは原因を表示し、一覧と人数を表示しない', () => {
-    mockUseLiveNow.mockReturnValue({ ...base, errorKind: 'quota', streams: [withViewers], unconfirmedCount: 2 })
+    mockUseLiveNow.mockReturnValue({
+      ...base,
+      errorKind: 'quota',
+      streams: [withViewers],
+      unconfirmedCount: 2,
+    })
     render(<LiveNowTab />)
 
     expect(
@@ -182,12 +188,175 @@ describe('LiveNowTab', () => {
   })
 
   test('それ以外のエラーのときは人数を含まない文言を表示する', () => {
-    mockUseLiveNow.mockReturnValue({ ...base, errorKind: 'other', streams: [withViewers], unconfirmedCount: 2 })
+    mockUseLiveNow.mockReturnValue({
+      ...base,
+      errorKind: 'other',
+      streams: [withViewers],
+      unconfirmedCount: 2,
+    })
     render(<LiveNowTab />)
 
     expect(
       screen.getByText('確認できませんでした。時間をおいて更新してください'),
     ).toBeInTheDocument()
     expect(screen.queryByText(/人は確認できませんでした/)).not.toBeInTheDocument()
+  })
+})
+
+describe('LiveNowTab の並べ替え・検索・配信者の絞り込み', () => {
+  const mahjong: LiveStream = {
+    channelId: 'UCc',
+    channelName: 'チャンネル C',
+    title: '【麻雀】段位戦',
+    url: 'https://www.youtube.com/watch?v=v4',
+    startedAt: '2026-12-06T08:00:00Z',
+    concurrentViewers: 7,
+  }
+  // 開始時刻: withViewers 10:05 > withoutViewers 09:00 = sameChannelSecond 09:00 > mahjong 08:00
+  const all = [withViewers, withoutViewers, sameChannelSecond, mahjong]
+
+  function titlesInOrder(): string[] {
+    const rows = screen.getAllByRole('row').slice(1)
+    return rows.map((r) => within(r).getByRole('link').textContent ?? '')
+  }
+
+  beforeEach(() => {
+    mockUseLiveNow.mockReturnValue({ ...base, streams: all })
+  })
+
+  test('開始の見出しを押すたびに、新しい順と古い順が切り替わる', () => {
+    render(<LiveNowTab />)
+    expect(titlesInOrder()[0]).toBe('雑談配信')
+
+    fireEvent.click(screen.getByRole('button', { name: /開始/ }))
+    expect(titlesInOrder()[0]).toBe('【麻雀】段位戦')
+    expect(titlesInOrder()[3]).toBe('雑談配信')
+
+    fireEvent.click(screen.getByRole('button', { name: /開始/ }))
+    expect(titlesInOrder()[0]).toBe('雑談配信')
+  })
+
+  test('検索した語をタイトルに含む配信だけを表示する', () => {
+    render(<LiveNowTab />)
+    fireEvent.change(screen.getByRole('textbox', { name: 'タイトルで検索' }), {
+      target: { value: '麻雀' },
+    })
+
+    expect(titlesInOrder()).toEqual(['【麻雀】段位戦'])
+  })
+
+  test('英字の検索は大文字と小文字を区別しない', () => {
+    mockUseLiveNow.mockReturnValue({
+      ...base,
+      streams: [{ ...withViewers, title: 'APEX ランク' }, mahjong],
+    })
+    render(<LiveNowTab />)
+    fireEvent.change(screen.getByRole('textbox', { name: 'タイトルで検索' }), {
+      target: { value: 'apex' },
+    })
+
+    expect(titlesInOrder()).toEqual(['APEX ランク'])
+  })
+
+  test('検索に合う配信が無いときは、配信中の人がいない文言と区別して表示する', () => {
+    render(<LiveNowTab />)
+    fireEvent.change(screen.getByRole('textbox', { name: 'タイトルで検索' }), {
+      target: { value: '存在しない語' },
+    })
+
+    expect(screen.getByText('条件に合う配信はありません')).toBeInTheDocument()
+    expect(screen.queryByText('配信中の人はいません')).not.toBeInTheDocument()
+  })
+
+  test('配信者のボタンは 1 人 1 つで、2 本配信している人には枠の数を表示する', () => {
+    render(<LiveNowTab />)
+    const group = screen.getByRole('group', { name: '配信者で絞り込む' })
+
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['全員', 'チャンネル A', 'チャンネル B 2 枠', 'チャンネル C'])
+    expect(screen.getByText('配信中 3 人')).toBeInTheDocument()
+  })
+
+  test('名前を押すとその人だけを表示し、別の人を押すとその人だけに切り替わる', () => {
+    render(<LiveNowTab />)
+
+    fireEvent.click(screen.getByRole('button', { name: /チャンネル B/ }))
+    expect(titlesInOrder()).toEqual(['ゲーム配信', 'ゲーム配信 (2 枠目)'])
+    expect(screen.getByRole('button', { name: /チャンネル B/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'チャンネル C' }))
+    expect(titlesInOrder()).toEqual(['【麻雀】段位戦'])
+    expect(screen.getByRole('button', { name: /チャンネル B/ })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+  })
+
+  test('同じ名前をもう一度押すか「全員」を押すと、全員の配信を表示する', () => {
+    render(<LiveNowTab />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'チャンネル C' }))
+    fireEvent.click(screen.getByRole('button', { name: 'チャンネル C' }))
+    expect(titlesInOrder()).toHaveLength(4)
+
+    fireEvent.click(screen.getByRole('button', { name: 'チャンネル A' }))
+    fireEvent.click(screen.getByRole('button', { name: '全員' }))
+    expect(titlesInOrder()).toHaveLength(4)
+    expect(screen.getByRole('button', { name: '全員' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('配信者の絞り込みと検索を同時に使える', () => {
+    render(<LiveNowTab />)
+    fireEvent.click(screen.getByRole('button', { name: /チャンネル B/ }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'タイトルで検索' }), {
+      target: { value: '2 枠目' },
+    })
+
+    expect(titlesInOrder()).toEqual(['ゲーム配信 (2 枠目)'])
+  })
+
+  test('検索で一致した部分を、元の表記のまま一致した数だけ強調する', () => {
+    mockUseLiveNow.mockReturnValue({
+      ...base,
+      streams: [{ ...withViewers, title: 'APEX 練習のあと apex 大会' }],
+    })
+    render(<LiveNowTab />)
+    fireEvent.change(screen.getByRole('textbox', { name: 'タイトルで検索' }), {
+      target: { value: 'apex' },
+    })
+
+    const marks = within(screen.getByRole('link')).getAllByText(/apex/i, { selector: 'mark' })
+    expect(marks.map((m) => m.textContent)).toEqual(['APEX', 'apex'])
+    expect(screen.getByRole('link').textContent).toBe('APEX 練習のあと apex 大会')
+  })
+
+  test('選んだ人が消えた後に配信中へ戻っても、全員の表示のままにする', () => {
+    const { rerender } = render(<LiveNowTab />)
+    fireEvent.click(screen.getByRole('button', { name: 'チャンネル C' }))
+
+    mockUseLiveNow.mockReturnValue({ ...base, streams: [withViewers, withoutViewers] })
+    rerender(<LiveNowTab />)
+    mockUseLiveNow.mockReturnValue({ ...base, streams: all })
+    rerender(<LiveNowTab />)
+
+    expect(titlesInOrder()).toHaveLength(4)
+    expect(screen.getByRole('button', { name: '全員' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('選んだ人が更新で一覧から消えたら、全員の配信を表示する', () => {
+    const { rerender } = render(<LiveNowTab />)
+    fireEvent.click(screen.getByRole('button', { name: 'チャンネル C' }))
+
+    mockUseLiveNow.mockReturnValue({ ...base, streams: [withViewers, withoutViewers] })
+    rerender(<LiveNowTab />)
+
+    expect(titlesInOrder()).toEqual(['雑談配信', 'ゲーム配信'])
+    expect(screen.getByRole('button', { name: '全員' })).toHaveAttribute('aria-pressed', 'true')
   })
 })

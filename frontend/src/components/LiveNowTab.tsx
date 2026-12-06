@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import { useLiveNow } from '../hooks/useLiveNow'
 import type { LiveNowErrorKind } from '../hooks/useLiveNow'
 import type { LiveStream } from '../utils/api'
@@ -91,7 +92,117 @@ function CopyUrlButton({ url }: { url: string }) {
   )
 }
 
-function LiveStreamRow({ stream }: { stream: LiveStream }) {
+type SortOrder = 'newest' | 'oldest'
+
+interface LiveChannel {
+  channelId: string
+  channelName: string
+  streamCount: number
+}
+
+// 1 人が 2 本配信していても、配信者のボタンは 1 つにする
+function listChannels(streams: LiveStream[]): LiveChannel[] {
+  const channels = new Map<string, LiveChannel>()
+  for (const s of streams) {
+    const c = channels.get(s.channelId)
+    if (c) {
+      c.streamCount += 1
+    } else {
+      channels.set(s.channelId, {
+        channelId: s.channelId,
+        channelName: s.channelName,
+        streamCount: 1,
+      })
+    }
+  }
+  return [...channels.values()]
+}
+
+function sortStreams(streams: LiveStream[], order: SortOrder): LiveStream[] {
+  const sign = order === 'newest' ? -1 : 1
+  return [...streams].sort((a, b) => sign * (Date.parse(a.startedAt) - Date.parse(b.startedAt)))
+}
+
+function HighlightedTitle({ title, query }: { title: string; query: string }) {
+  if (query === '') return <>{title}</>
+
+  const lowerTitle = title.toLowerCase()
+  const lowerQuery = query.toLowerCase()
+  const parts: ReactNode[] = []
+  let from = 0
+  let at = lowerTitle.indexOf(lowerQuery)
+  while (at !== -1) {
+    parts.push(title.slice(from, at))
+    parts.push(<mark key={at}>{title.slice(at, at + query.length)}</mark>)
+    from = at + query.length
+    at = lowerTitle.indexOf(lowerQuery, from)
+  }
+  parts.push(title.slice(from))
+  return <>{parts}</>
+}
+
+const chipStyle = (pressed: boolean): React.CSSProperties => ({
+  fontSize: '13px',
+  padding: '4px 12px',
+  borderRadius: '999px',
+  border: '1px solid var(--c-line-strong)',
+  cursor: 'pointer',
+  background: pressed ? 'var(--c-ink)' : 'transparent',
+  color: pressed ? '#fff' : 'var(--c-ink)',
+  transition: 'background 0.15s, color 0.15s',
+})
+
+function ChannelFilter({
+  channels,
+  selectedChannelId,
+  onSelect,
+}: {
+  channels: LiveChannel[]
+  selectedChannelId: string | null
+  onSelect: (channelId: string | null) => void
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="配信者で絞り込む"
+      style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}
+    >
+      <span style={{ fontFamily: 'var(--f-mono)', fontSize: '12px', color: 'var(--c-ink-dim)' }}>
+        配信中 {channels.length} 人
+      </span>
+      <button
+        type="button"
+        aria-pressed={selectedChannelId === null}
+        onClick={() => onSelect(null)}
+        style={chipStyle(selectedChannelId === null)}
+      >
+        全員
+      </button>
+      {channels.map((c) => {
+        const pressed = c.channelId === selectedChannelId
+        return (
+          <button
+            key={c.channelId}
+            type="button"
+            aria-pressed={pressed}
+            onClick={() => onSelect(pressed ? null : c.channelId)}
+            style={chipStyle(pressed)}
+          >
+            {c.channelName}
+            {c.streamCount > 1 && (
+              <span style={{ fontFamily: 'var(--f-mono)', fontSize: '11px' }}>
+                {' '}
+                {c.streamCount} 枠
+              </span>
+            )}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function LiveStreamRow({ stream, query }: { stream: LiveStream; query: string }) {
   return (
     <tr>
       <td style={tdStyle}>{stream.channelName}</td>
@@ -102,7 +213,7 @@ function LiveStreamRow({ stream }: { stream: LiveStream }) {
           rel="noopener noreferrer"
           style={{ color: 'var(--c-ink)' }}
         >
-          {stream.title}
+          <HighlightedTitle title={stream.title} query={query} />
         </a>
       </td>
       <td style={{ ...tdStyle, fontFamily: 'var(--f-mono)', fontVariantNumeric: 'tabular-nums' }}>
@@ -130,10 +241,29 @@ function LiveStreamRow({ stream }: { stream: LiveStream }) {
 export function LiveNowTab() {
   const live = useLiveNow()
   const { load } = live
+  const [order, setOrder] = useState<SortOrder>('newest')
+  const [query, setQuery] = useState('')
+  const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null)
 
   useEffect(() => {
     void load()
   }, [load])
+
+  const channels = useMemo(() => listChannels(live.streams), [live.streams])
+  // 選んだ人が更新で一覧から消えたら選択を解除する。値を残すと、その人が次の更新で配信中に戻ったときに、操作していないのにその人だけの表示に切り替わってしまう
+  if (selectedChannelId !== null && !channels.some((c) => c.channelId === selectedChannelId)) {
+    setSelectedChannelId(null)
+  }
+  const trimmedQuery = query.trim()
+  const shownStreams = useMemo(() => {
+    const lowerQuery = trimmedQuery.toLowerCase()
+    const matched = live.streams.filter(
+      (s) =>
+        (selectedChannelId === null || s.channelId === selectedChannelId) &&
+        s.title.toLowerCase().includes(lowerQuery),
+    )
+    return sortStreams(matched, order)
+  }, [live.streams, selectedChannelId, trimmedQuery, order])
 
   const hasResult = live.checkedAt !== null && live.errorKind === null
 
@@ -172,22 +302,60 @@ export function LiveNowTab() {
       {hasResult && live.streams.length === 0 && <p style={noticeStyle}>配信中の人はいません</p>}
 
       {hasResult && live.streams.length > 0 && (
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr>
-              <th style={thStyle}>チャンネル</th>
-              <th style={thStyle}>タイトル</th>
-              <th style={thStyle}>開始</th>
-              <th style={{ ...thStyle, textAlign: 'right' }}>人数</th>
-              <th style={thStyle} aria-label="URL のコピー" />
-            </tr>
-          </thead>
-          <tbody>
-            {live.streams.map((s) => (
-              <LiveStreamRow key={s.url} stream={s} />
-            ))}
-          </tbody>
-        </table>
+        <>
+          <input
+            type="text"
+            className="input-rule"
+            aria-label="タイトルで検索"
+            placeholder="タイトルで検索 (例: 麻雀)"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            style={{ maxWidth: '360px' }}
+          />
+          <ChannelFilter
+            channels={channels}
+            selectedChannelId={selectedChannelId}
+            onSelect={setSelectedChannelId}
+          />
+          {shownStreams.length === 0 ? (
+            <p style={noticeStyle}>条件に合う配信はありません</p>
+          ) : (
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr>
+                  <th style={thStyle}>チャンネル</th>
+                  <th style={thStyle}>タイトル</th>
+                  <th style={thStyle} aria-sort={order === 'newest' ? 'descending' : 'ascending'}>
+                    <button
+                      type="button"
+                      onClick={() => setOrder(order === 'newest' ? 'oldest' : 'newest')}
+                      style={{
+                        // 見出しの文字の見た目を引き継ぐ。outline は打ち消さず、キーボードで移動したときの枠を表示する
+                        font: 'inherit',
+                        color: 'inherit',
+                        letterSpacing: 'inherit',
+                        textTransform: 'inherit',
+                        background: 'none',
+                        border: 0,
+                        padding: 0,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      開始 {order === 'newest' ? '▼ 新しい順' : '▲ 古い順'}
+                    </button>
+                  </th>
+                  <th style={{ ...thStyle, textAlign: 'right' }}>人数</th>
+                  <th style={thStyle} aria-label="URL のコピー" />
+                </tr>
+              </thead>
+              <tbody>
+                {shownStreams.map((s) => (
+                  <LiveStreamRow key={s.url} stream={s} query={trimmedQuery} />
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
       )}
     </section>
   )
