@@ -5,6 +5,7 @@ import type { LiveNowErrorKind } from '../hooks/useLiveNow'
 import type { LiveStream } from '../utils/api'
 import { LoadingButton } from './LoadingButton'
 import { TABLE_HEAD_STYLE } from '../utils/styles'
+import { SortableHeader } from './common/SortableHeader'
 
 // 既存のコピーボタンと同じ時間
 const COPIED_LABEL_MS = 1500
@@ -316,25 +317,13 @@ export function LiveNowTab() {
                 <tr>
                   <th style={thStyle}>チャンネル</th>
                   <th style={thStyle}>タイトル</th>
-                  <th style={thStyle} aria-sort={order === 'newest' ? 'descending' : 'ascending'}>
-                    <button
-                      type="button"
-                      onClick={() => setOrder(order === 'newest' ? 'oldest' : 'newest')}
-                      style={{
-                        // 見出しの文字の見た目を引き継ぐ。outline は打ち消さず、キーボードで移動したときの枠を表示する
-                        font: 'inherit',
-                        color: 'inherit',
-                        letterSpacing: 'inherit',
-                        textTransform: 'inherit',
-                        background: 'none',
-                        border: 0,
-                        padding: 0,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      開始 {order === 'newest' ? '▼ 新しい順' : '▲ 古い順'}
-                    </button>
-                  </th>
+                  <SortableHeader
+                    label="開始"
+                    order={order}
+                    onToggle={() => setOrder(order === 'newest' ? 'oldest' : 'newest')}
+                    variant="label"
+                    style={thStyle}
+                  />
                   <th style={{ ...thStyle, textAlign: 'right' }}>人数</th>
                   <th style={thStyle} aria-label="URL のコピー" />
                 </tr>

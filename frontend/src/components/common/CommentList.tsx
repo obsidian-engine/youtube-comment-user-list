@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { CommentRow } from './CommentRow'
+import { SortableHeader } from './SortableHeader'
 import type { Comment } from '../../utils/api'
 import { sortComments, type CommentSortOrder } from '../../utils/sortComments'
 import { TABLE_HEAD_STYLE } from '../../utils/styles'
@@ -41,37 +42,13 @@ export function CommentList({
         <thead>
           <tr>
             {checkable && <th style={{ ...headStyle, width: '80px' }}>済</th>}
-            <th
+            <SortableHeader
+              label="時刻"
+              order={order}
+              onToggle={() => setOrder(order === 'newest' ? 'oldest' : 'newest')}
+              variant="arrow"
               style={{ ...headStyle, width: showDate ? '140px' : '100px' }}
-              aria-sort={order === 'newest' ? 'descending' : 'ascending'}
-            >
-              <button
-                type="button"
-                onClick={() => setOrder(order === 'newest' ? 'oldest' : 'newest')}
-                title={order === 'newest' ? '古い順に並べ替える' : '新しい順に並べ替える'}
-                style={{
-                  // 見出しの文字の見た目を引き継ぐ。outline は打ち消さず、キーボードで移動したときの枠を表示する
-                  font: 'inherit',
-                  color: 'inherit',
-                  letterSpacing: 'inherit',
-                  textTransform: 'inherit',
-                  background: 'none',
-                  border: 0,
-                  padding: 0,
-                  cursor: 'pointer',
-                  position: 'relative',
-                }}
-              >
-                時刻
-                {/* 矢印を文字の流れから外し、「時刻」の文字を下の時刻の値と同じ中央に置く */}
-                <span
-                  aria-hidden="true"
-                  style={{ position: 'absolute', left: '100%', marginLeft: '6px' }}
-                >
-                  {order === 'newest' ? '▼' : '▲'}
-                </span>
-              </button>
-            </th>
+            />
             <th style={{ ...headStyle, width: '150px', textAlign: 'left' }}>投稿者</th>
             <th style={{ ...headStyle, textAlign: 'left' }}>コメント</th>
           </tr>
