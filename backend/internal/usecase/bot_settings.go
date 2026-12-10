@@ -19,7 +19,7 @@ type BotSettingsView struct {
 	IntervalMinutes int                `json:"intervalMinutes"`
 	Messages        []string           `json:"messages"`
 	Templates       []port.BotTemplate `json:"templates"`
-	// Phrases は登録した一言の一覧。Messages・IntervalMinutes・Templates は古い画面のために今と同じ計算で返す
+	// Phrases は登録した一言の一覧。Messages・IntervalMinutes・Templates は古い画面のために、保存した古い項目から計算して返す
 	Phrases []port.BotPhrase `json:"phrases"`
 }
 
