@@ -210,7 +210,7 @@ func sameOnOff(a, b port.BotSettings) bool {
 	return a.Enabled == b.Enabled && a.VideoID == b.VideoID && a.EnabledAt.Equal(b.EnabledAt)
 }
 
-// isBotTarget は、保存先がオンで、対象の配信が今の配信中の配信かを返す。画面の表示と投稿の可否はこの 1 つの判定で決める。
+// isBotTarget は、保存先がオンで、対象の配信が今の配信中の配信かを返す。投稿の可否はこの判定で決める。
 func isBotTarget(s port.BotSettings, st domain.LiveState) bool {
 	return s.Enabled && st.Status == domain.StatusActive && s.VideoID != "" && s.VideoID == st.VideoID
 }
