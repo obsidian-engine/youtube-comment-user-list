@@ -26,10 +26,12 @@ describe('App UI', () => {
   })
 
   test('前回ほかのタブを開いていても、名前読み上げのタブで開く', async () => {
-    localStorage.setItem('activeTab', 'votes')
+    const getItem = vi
+      .spyOn(window.localStorage, 'getItem')
+      .mockImplementation((k) => (k === 'activeTab' ? 'votes' : null))
     render(<App />)
 
     expect(await screen.findByRole('tab', { name: '名前読み上げ' })).toHaveAttribute('aria-selected', 'true')
-    localStorage.clear()
+    getItem.mockRestore()
   })
 })
