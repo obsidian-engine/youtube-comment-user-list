@@ -148,7 +148,7 @@ func (u *BotSettingsUsecase) UpdatePhrase(ctx context.Context, id string, c Phra
 	})
 }
 
-// DeletePhrase は識別子が一致する一言を削除する。無いときは何もせず今の設定を返す。
+// DeletePhrase は識別子が一致する一言を削除する。無いときも一覧を変えずに保存し、今の設定を返す。
 func (u *BotSettingsUsecase) DeletePhrase(ctx context.Context, id string) (BotSettingsView, error) {
 	return u.changePhrases(ctx, func(cur []port.BotPhrase) ([]port.BotPhrase, error) {
 		return slices.DeleteFunc(cur, func(p port.BotPhrase) bool { return p.ID == id }), nil

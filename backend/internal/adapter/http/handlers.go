@@ -481,7 +481,7 @@ func NewRouter(h *Handlers, frontendOrigin string, apiKey string) stdhttp.Handle
 		render.JSON(w, r, out)
 	})
 
-	// 識別子を path でなく本文で受け取る POST にする
+	// 一言のほかの入口と同じく、識別子を JSON の本文で受け取る POST にする
 	r.Post("/bot-settings/phrases/delete", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		collector := collectorFromRequest(r)
 		var req struct {
