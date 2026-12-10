@@ -336,12 +336,13 @@ export function BotSettingsTab({ status, videoId }: Props) {
   const locked = busy || editing !== null
 
   // オンのときは、配信が終わっていてもオフにできるようにする
-  const disabled = !settings.enabled && (!settings.live || !settings.available)
+  const canTurnOn = settings.live || settings.reserved === true
+  const disabled = !settings.enabled && (!canTurnOn || !settings.available)
   // 使えない理由があるときは理由だけを表示し、使えるときだけ投稿の条件を表示する
   const reason = !settings.available
     ? 'bot アカウントが設定されていないので使えません'
-    : !settings.live && !settings.enabled
-      ? '配信中だけオンにできます'
+    : !canTurnOn && !settings.enabled
+      ? '配信中か、名前読み上げで配信を予約している間だけオンにできます'
       : null
 
   const clearMessages = () => {
@@ -509,7 +510,11 @@ export function BotSettingsTab({ status, videoId }: Props) {
         {reason ? (
           <p style={{ ...noteStyle, fontWeight: 600, color: 'var(--c-ink)' }}>{reason}</p>
         ) : (
-          <p style={noteStyle}>画面を開いていて、名前読み上げの自動更新がオンの間に投稿します</p>
+          <p style={noteStyle}>
+            {settings.enabled && settings.reserved
+              ? '予約中です。配信が始まった後の回から、画面を開いていて名前読み上げの自動更新がオンの間に投稿します'
+              : '画面を開いていて、名前読み上げの自動更新がオンの間に投稿します'}
+          </p>
         )}
         {error && (
           <p role="alert" style={errorStyle}>

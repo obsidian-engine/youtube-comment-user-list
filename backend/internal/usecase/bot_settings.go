@@ -16,6 +16,7 @@ import (
 type BotSettingsView struct {
 	Enabled         bool               `json:"enabled"`
 	Live            bool               `json:"live"`
+	Reserved        bool               `json:"reserved"`  // 配信の予約中か。予約中もオンにでき、配信が始まると投稿を始める
 	Available       bool               `json:"available"` // bot アカウントが設定され、投稿できるか
 	IntervalMinutes int                `json:"intervalMinutes"`
 	Messages        []string           `json:"messages"`
@@ -40,7 +41,7 @@ type BotSettingsUsecase struct {
 	Scheduler *ScheduledPoster
 }
 
-// Get は、保存先がオンで、対象の配信が今の配信中の配信のときだけオンを返す。
+// Get は、保存先がオンで、対象の配信が今の配信中か予約中の配信のときだけオンを返す。
 func (u *BotSettingsUsecase) Get(ctx context.Context) (BotSettingsView, error) {
 	st, err := u.State.Get(ctx)
 	if err != nil {
@@ -53,7 +54,7 @@ func (u *BotSettingsUsecase) Get(ctx context.Context) (BotSettingsView, error) {
 	return u.view(s, st), nil
 }
 
-// Set はオンオフを保存する。配信中でないときにオンにしようとしたら conflict を返し、何も保存しない。
+// Set はオンオフを保存する。配信中でも予約中でもないときにオンにしようとしたら conflict を返し、何も保存しない。
 func (u *BotSettingsUsecase) Set(ctx context.Context, enabled bool) (BotSettingsView, error) {
 	st, err := u.State.Get(ctx)
 	if err != nil {
@@ -63,8 +64,8 @@ func (u *BotSettingsUsecase) Set(ctx context.Context, enabled bool) (BotSettings
 		if u.Scheduler == nil {
 			return BotSettingsView{}, &domain.APIError{Code: domain.ErrCodeConflict, Message: "bot アカウントが設定されていないので、定期投稿をオンにできません"}
 		}
-		if st.Status != domain.StatusActive {
-			return BotSettingsView{}, &domain.APIError{Code: domain.ErrCodeConflict, Message: "定期投稿は配信中だけオンにできます"}
+		if st.Status != domain.StatusActive && st.Status != domain.StatusReserved {
+			return BotSettingsView{}, &domain.APIError{Code: domain.ErrCodeConflict, Message: "定期投稿は配信中か予約中だけオンにできます"}
 		}
 	}
 	next, err := u.update(ctx, func(cur port.BotSettings) port.BotSettings {
@@ -222,8 +223,9 @@ func (u *BotSettingsUsecase) updateE(ctx context.Context, change func(port.BotSe
 
 func (u *BotSettingsUsecase) view(s port.BotSettings, st domain.LiveState) BotSettingsView {
 	return BotSettingsView{
-		Enabled:         isBotTarget(s, st),
+		Enabled:         isBotTarget(s, st) || isBotReserved(s, st),
 		Live:            st.Status == domain.StatusActive,
+		Reserved:        st.Status == domain.StatusReserved,
 		Available:       u.Scheduler != nil,
 		IntervalMinutes: scheduleInterval(s),
 		Messages:        scheduleMessages(s),

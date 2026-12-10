@@ -337,3 +337,73 @@ func saveConfig(t *testing.T, f *scheduleFixture, msgs []string, interval int, a
 	}
 	f.sp.Apply(cur)
 }
+
+// newReservedFixture は 9:40 (JST) に v1 の予約中でオンにした状態を作る。
+func newReservedFixture(t *testing.T) *scheduleFixture {
+	t.Helper()
+	f := &scheduleFixture{
+		store:  memory.NewBotSettingsStore(),
+		poster: &fakePoster{},
+		clock:  &mutableClock{t: time.Date(2026, 12, 2, 9, 40, 0, 0, jst)},
+		live:   domain.LiveState{Status: domain.StatusReserved, VideoID: "v1", LiveChatID: "chat1"},
+	}
+	f.sp = &ScheduledPoster{Store: f.store, Poster: NewPacedPoster(f.poster, f.clock, PostSpacing), Clock: f.clock}
+	f.sp.OnStatus(context.Background(), f.live)
+	f.enable(t)
+	return f
+}
+
+func TestScheduledPoster_ReservedWaitsUntilLiveStarts(t *testing.T) {
+	f := newReservedFixture(t)
+	f.tick(time.Date(2026, 12, 2, 10, 0, 30, 0, jst))
+	if len(f.poster.calls) != 0 {
+		t.Fatalf("予約中に投稿した: %v", f.poster.calls)
+	}
+	s, _, _ := f.store.Load(context.Background())
+	if !s.Enabled {
+		t.Fatal("予約中に保存先がオフになった")
+	}
+
+	started := time.Date(2026, 12, 2, 10, 2, 0, 0, jst)
+	f.live = domain.LiveState{Status: domain.StatusActive, VideoID: "v1", LiveChatID: "chat1", StartedAt: started}
+	f.tick(started.Add(30 * time.Second))
+	f.tick(time.Date(2026, 12, 2, 10, 9, 0, 0, jst))
+	if len(f.poster.calls) != 0 {
+		t.Fatalf("配信が始まった後の最初の区切りより前に投稿した: %v", f.poster.calls)
+	}
+	f.tick(time.Date(2026, 12, 2, 10, 20, 30, 0, jst))
+	if len(f.poster.calls) != 1 || f.poster.calls[0] != "chat1|"+ScheduledMessageA {
+		t.Fatalf("配信が始まった後の最初の区切りで投稿しなかった: %v", f.poster.calls)
+	}
+}
+
+func TestScheduledPoster_ReservedDisablesWhenReservationChanges(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		next domain.LiveState
+	}{
+		{"別の配信の予約", domain.LiveState{Status: domain.StatusReserved, VideoID: "v2"}},
+		{"別の配信が始まった", domain.LiveState{Status: domain.StatusActive, VideoID: "v2", LiveChatID: "chat2"}},
+		{"リセット", domain.LiveState{Status: domain.StatusWaiting}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newReservedFixture(t)
+			f.live = tc.next
+			f.tick(time.Date(2026, 12, 2, 10, 0, 0, 0, jst))
+			s, _, _ := f.store.Load(context.Background())
+			if s.Enabled {
+				t.Fatal("保存先がオンのまま")
+			}
+		})
+	}
+}
+
+func TestScheduledPoster_ReservedKeepsOnAfterRestart(t *testing.T) {
+	f := newReservedFixture(t)
+	f.sp = &ScheduledPoster{Store: f.store, Poster: NewPacedPoster(f.poster, f.clock, PostSpacing), Clock: f.clock}
+	f.tick(time.Date(2026, 12, 2, 9, 50, 0, 0, jst))
+	s, _, _ := f.store.Load(context.Background())
+	if !s.Enabled {
+		t.Fatal("予約中に再起動すると保存先がオフになった")
+	}
+}

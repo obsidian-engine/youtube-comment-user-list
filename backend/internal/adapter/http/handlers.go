@@ -170,7 +170,7 @@ func NewRouter(h *Handlers, frontendOrigin string, apiKey string) stdhttp.Handle
 
 		log.Printf("[STATUS] Current status: %s, Users: %d", out.Status, out.Count)
 		if h.Scheduler != nil {
-			h.Scheduler.OnStatus(r.Context(), domain.LiveState{Status: out.Status, VideoID: out.VideoID, LiveChatID: out.LiveChatID})
+			h.Scheduler.OnStatus(r.Context(), domain.LiveState{Status: out.Status, VideoID: out.VideoID, LiveChatID: out.LiveChatID, StartedAt: out.StartedAt})
 		}
 		response := StatusResponse{
 			Status:               string(out.Status),
