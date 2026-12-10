@@ -16,7 +16,7 @@ describe('BotSettingsTab', () => {
     render(<BotSettingsTab />)
     const box = await screen.findByRole('checkbox', { name: '定期投稿 bot' })
     expect(box).toBeDisabled()
-    expect(screen.getByText('配信中だけオンにできます')).toBeInTheDocument()
+    expect(screen.getByText('配信中か、名前読み上げで配信を予約している間だけオンにできます')).toBeInTheDocument()
   })
 
   test('配信中ならオンにでき、保存した状態を表示する', async () => {
@@ -94,6 +94,21 @@ describe('BotSettingsTab', () => {
     expect(screen.getByText('bot アカウントが設定されていないので使えません')).toBeInTheDocument()
   })
 
+  test('予約中ならオンにでき、配信が始まってから投稿することを表示する', async () => {
+    __mock.botReserved = true
+    render(<BotSettingsTab />)
+    const box = await screen.findByRole('checkbox', { name: '定期投稿 bot' })
+    expect(box).toBeEnabled()
+    expect(
+      screen.queryByText('配信中か、名前読み上げで配信を予約している間だけオンにできます'),
+    ).not.toBeInTheDocument()
+    fireEvent.click(box)
+    await waitFor(() => expect(box).toBeChecked())
+    expect(
+      screen.getByText('予約中です。配信が始まったら、最初の区切りの時刻から投稿します'),
+    ).toBeInTheDocument()
+  })
+
   test('使えるときは投稿の条件を表示し、使えない理由と同時には表示しない', async () => {
     __mock.botLive = true
     render(<BotSettingsTab />)
@@ -101,7 +116,7 @@ describe('BotSettingsTab', () => {
     expect(
       screen.getByText('画面を開いていて、名前読み上げの自動更新がオンの間に投稿します'),
     ).toBeInTheDocument()
-    expect(screen.queryByText('配信中だけオンにできます')).not.toBeInTheDocument()
+    expect(screen.queryByText('配信中か、名前読み上げで配信を予約している間だけオンにできます')).not.toBeInTheDocument()
   })
 
   test('投稿の時刻を間隔から組み立てる', () => {

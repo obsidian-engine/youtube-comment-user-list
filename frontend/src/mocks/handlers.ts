@@ -15,6 +15,7 @@ let users: User[] = []
 let videoId: string | undefined
 let botEnabled = false
 let botLive = false
+let botReserved = false
 let botConfig: { intervalMinutes: number; messages: string[] } | null = null
 // null は一度も登録も削除もしていない状態で、backend と同じく「麻雀配信用」を返す
 let botTemplates: BotTemplate[] | null = null
@@ -25,6 +26,7 @@ export const resetMockState = () => {
   videoId = undefined
   botEnabled = false
   botLive = false
+  botReserved = false
   botConfig = null
   botTemplates = null
 }
@@ -116,7 +118,7 @@ export const handlers = [
   }),
   http.put('*/bot-settings', async ({ request }) => {
     const body = (await request.json()) as { enabled: boolean }
-    if (body.enabled && !botLive) {
+    if (body.enabled && !botLive && !botReserved) {
       return HttpResponse.json({ error: 'not live', message: '配信中ではありません' }, { status: 409 })
     }
     botEnabled = body.enabled
@@ -134,6 +136,7 @@ function botView() {
   return {
     enabled: botEnabled,
     live: botLive,
+    reserved: botReserved,
     available: true,
     intervalMinutes: botConfig?.intervalMinutes ?? 20,
     templates: botTemplates ?? defaultTemplates(),
@@ -159,5 +162,8 @@ export const __mock = {
   },
   set botLive(v: boolean) {
     botLive = v
+  },
+  set botReserved(v: boolean) {
+    botReserved = v
   },
 }

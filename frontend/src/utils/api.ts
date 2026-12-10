@@ -280,6 +280,8 @@ export async function putReplyTarget(channelId: string, enabled: boolean): Promi
 export type BotSettings = {
   enabled: boolean
   live: boolean
+  // 配信の予約中か。予約中もオンにでき、配信が始まると投稿を始める。古い backend の応答には無い
+  reserved?: boolean
   // bot アカウントが設定され、投稿できるか
   available: boolean
   intervalMinutes: number
