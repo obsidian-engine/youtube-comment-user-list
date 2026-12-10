@@ -276,6 +276,92 @@ body::before {
 }
 
 /* ================================================================
+   App header — ほかのツールへのメニュー
+   ================================================================ */
+.apphead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.apphead__brand {
+  font-family: var(--f-display);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: var(--c-ink);
+}
+.launcher { position: relative; }
+.launcher__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: 4px;
+  background: var(--c-bg-2);
+  font-family: var(--f-body);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--c-ink);
+  cursor: pointer;
+}
+.launcher__btn:hover { border-color: var(--c-ink); }
+.launcher__btn[aria-expanded="true"] { border-color: var(--c-accent-2); color: var(--c-accent-2); }
+.launcher__btn:focus-visible { outline: 2px solid var(--c-accent-2); outline-offset: 2px; }
+/* 3×3 の点を 1 つの要素の背景で描き、画像を読み込まずに済ませる */
+.launcher__dots {
+  width: 12px;
+  height: 12px;
+  background-image: radial-gradient(currentColor 1.3px, transparent 1.6px);
+  background-size: 4px 4px;
+}
+.launcher__menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  width: min(280px, calc(100vw - 32px));
+  padding: 6px;
+  background: var(--c-bg-2);
+  border: 1px solid var(--c-line-strong);
+  border-radius: 6px;
+  box-shadow: 0 12px 28px rgba(10, 10, 15, 0.14);
+}
+.launcher__menu ul { list-style: none; display: grid; gap: 2px; }
+.launcher__head {
+  padding: 4px 8px 6px;
+  font-family: var(--f-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--c-ink-mute);
+}
+.launcher__item {
+  display: grid;
+  grid-template-columns: 30px 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 4px;
+  color: var(--c-ink);
+  text-decoration: none;
+}
+.launcher__item:hover { background: var(--c-bg-3); }
+.launcher__item:focus-visible { outline: 2px solid var(--c-accent-2); outline-offset: -2px; }
+.launcher__mark {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 900;
+  color: #fff;
+}
+.launcher__text { display: grid; min-width: 0; line-height: 1.4; }
+.launcher__name { font-size: 13.5px; font-weight: 700; }
+.launcher__desc { font-size: 11.5px; color: var(--c-ink-mute); }
+
+/* ================================================================
    Utility
    ================================================================ */
 .truncate-1 {
