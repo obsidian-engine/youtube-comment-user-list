@@ -57,7 +57,7 @@ func migratePhrases(s port.BotSettings) port.BotSettings {
 		if always[text] {
 			usage = port.PhraseUsageAlways
 		}
-		// 変えた時刻に今の文言を保存した時刻を引き継ぎ、投稿する回の時刻の下限 (slotLowerBound) を移行の前と同じにする。
+		// 変えた時刻には、古い項目の文言と間隔を保存した時刻を引き継ぐ。
 		phrases = append(phrases, port.BotPhrase{ID: newPhraseID(), Text: text, IntervalMinutes: interval, Usage: usage, ChangedAt: s.ConfigSavedAt})
 	}
 	s.Phrases = phrases

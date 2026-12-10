@@ -109,7 +109,7 @@ func (u *BotSettingsUsecase) AddPhrase(ctx context.Context, text string) (BotSet
 }
 
 // UpdatePhrase は一言の文・間隔・使い方のうち、送られた項目だけを変える。
-// 変えた時刻は、使い方か間隔が実際に変わったときだけ更新する。文の変更では、投稿する回の時刻の下限 (slotLowerBound) を変えないため更新しない。
+// 変えた時刻は、使い方か間隔が実際に変わったときだけ更新し、文の変更では更新しない。
 // 一言が無いときと条件に合わないときは、何も保存せず invalid_argument を返す。
 func (u *BotSettingsUsecase) UpdatePhrase(ctx context.Context, id string, c PhraseChange) (BotSettingsView, error) {
 	c, err := c.clean()
