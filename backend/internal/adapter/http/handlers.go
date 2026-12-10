@@ -433,55 +433,72 @@ func NewRouter(h *Handlers, frontendOrigin string, apiKey string) stdhttp.Handle
 		render.JSON(w, r, out)
 	})
 
-	r.Put("/bot-settings/config", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	r.Post("/bot-settings/phrases", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		collector := collectorFromRequest(r)
 		var req struct {
-			Messages        []string `json:"messages"`
-			IntervalMinutes int      `json:"intervalMinutes"`
+			Text string `json:"text"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			renderBadRequestWithCollector(w, r, "Invalid JSON", collector)
 			return
 		}
-		out, err := h.BotSettings.SaveConfig(r.Context(), req.Messages, req.IntervalMinutes)
+		out, err := h.BotSettings.AddPhrase(r.Context(), req.Text)
 		if err != nil {
-			log.Printf("[BOT_SETTINGS] SaveConfig error: %v", err)
-			renderUsecaseError(w, r, err, "Failed to save bot message settings", collector, stdhttp.StatusInternalServerError, "internal_error")
+			log.Printf("[BOT_SETTINGS] AddPhrase error: %v", err)
+			renderUsecaseError(w, r, err, "Failed to add bot phrase", collector, stdhttp.StatusInternalServerError, "internal_error")
 			return
 		}
 		render.JSON(w, r, out)
 	})
 
-	r.Put("/bot-settings/templates", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	// 送られた項目だけを変えるので、省略と空の値を区別できるようポインタで受け取る
+	r.Put("/bot-settings/phrases", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		collector := collectorFromRequest(r)
-		var req port.BotTemplate
+		var req struct {
+			ID              string            `json:"id"`
+			Text            *string           `json:"text"`
+			IntervalMinutes *int              `json:"intervalMinutes"`
+			Usage           *port.PhraseUsage `json:"usage"`
+		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			renderBadRequestWithCollector(w, r, "Invalid JSON", collector)
 			return
 		}
-		out, err := h.BotSettings.SaveTemplate(r.Context(), req)
+		if req.ID == "" {
+			renderBadRequestWithCollector(w, r, "id is required", collector)
+			return
+		}
+		if req.Text == nil && req.IntervalMinutes == nil && req.Usage == nil {
+			renderBadRequestWithCollector(w, r, "text, intervalMinutes or usage is required", collector)
+			return
+		}
+		out, err := h.BotSettings.UpdatePhrase(r.Context(), req.ID, usecase.PhraseChange{Text: req.Text, IntervalMinutes: req.IntervalMinutes, Usage: req.Usage})
 		if err != nil {
-			log.Printf("[BOT_SETTINGS] SaveTemplate error: %v", err)
-			renderUsecaseError(w, r, err, "Failed to save bot template", collector, stdhttp.StatusInternalServerError, "internal_error")
+			log.Printf("[BOT_SETTINGS] UpdatePhrase error: %v", err)
+			renderUsecaseError(w, r, err, "Failed to update bot phrase", collector, stdhttp.StatusInternalServerError, "internal_error")
 			return
 		}
 		render.JSON(w, r, out)
 	})
 
-	// 名前には日本語や記号が入るので、path でなく body で受け取る
-	r.Post("/bot-settings/templates/delete", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	// 識別子を path でなく本文で受け取る POST にする
+	r.Post("/bot-settings/phrases/delete", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		collector := collectorFromRequest(r)
 		var req struct {
-			Name string `json:"name"`
+			ID string `json:"id"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
-			renderBadRequestWithCollector(w, r, "name is required", collector)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			renderBadRequestWithCollector(w, r, "Invalid JSON", collector)
 			return
 		}
-		out, err := h.BotSettings.DeleteTemplate(r.Context(), req.Name)
+		if req.ID == "" {
+			renderBadRequestWithCollector(w, r, "id is required", collector)
+			return
+		}
+		out, err := h.BotSettings.DeletePhrase(r.Context(), req.ID)
 		if err != nil {
-			log.Printf("[BOT_SETTINGS] DeleteTemplate error: %v", err)
-			renderUsecaseError(w, r, err, "Failed to delete bot template", collector, stdhttp.StatusInternalServerError, "internal_error")
+			log.Printf("[BOT_SETTINGS] DeletePhrase error: %v", err)
+			renderUsecaseError(w, r, err, "Failed to delete bot phrase", collector, stdhttp.StatusInternalServerError, "internal_error")
 			return
 		}
 		render.JSON(w, r, out)

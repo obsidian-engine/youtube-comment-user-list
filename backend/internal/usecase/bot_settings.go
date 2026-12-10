@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/domain"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/port"
@@ -21,17 +19,12 @@ type BotSettingsView struct {
 	IntervalMinutes int                `json:"intervalMinutes"`
 	Messages        []string           `json:"messages"`
 	Templates       []port.BotTemplate `json:"templates"`
+	// Phrases は登録した一言の一覧。Messages・IntervalMinutes・Templates は古い画面のために今と同じ計算で返す
+	Phrases []port.BotPhrase `json:"phrases"`
 }
 
-// 保存できる文言の件数・1 件の文字数・間隔の範囲。
-const (
-	MaxScheduledMessages     = 5
-	MaxScheduledMessageRunes = 200
-	MaxBotTemplates          = 20
-	MaxBotTemplateNameRunes  = 30
-)
-
-var allowedIntervalMinutes = []int{10, 15, 20, 30, 60}
+// MaxScheduledMessageRunes は一言 1 件の文字数の上限。
+const MaxScheduledMessageRunes = 200
 
 // BotSettingsUsecase は定期投稿のオンオフを読み書きする。
 type BotSettingsUsecase struct {
@@ -42,14 +35,21 @@ type BotSettingsUsecase struct {
 }
 
 // Get は、保存先がオンで、対象の配信が今の配信中か予約中の配信のときだけオンを返す。
+// 移行していない記録は、一言の一覧へ移行して保存してから返す。保存していない識別子を画面へ返さないよう、保存に失敗したら失敗を返す。
 func (u *BotSettingsUsecase) Get(ctx context.Context) (BotSettingsView, error) {
 	st, err := u.State.Get(ctx)
 	if err != nil {
 		return BotSettingsView{}, err
 	}
-	s, _, err := u.Store.Load(ctx)
+	s, ver, err := u.Store.Load(ctx)
 	if err != nil {
 		return BotSettingsView{}, err
+	}
+	if !s.PhrasesMigrated {
+		s, err = u.saveMigration(ctx, s, ver)
+		if err != nil {
+			return BotSettingsView{}, err
+		}
 	}
 	return u.view(s, st), nil
 }
@@ -81,66 +81,95 @@ func (u *BotSettingsUsecase) Set(ctx context.Context, enabled bool) (BotSettings
 	return u.view(next, st), nil
 }
 
-// SaveConfig は定期投稿の文言と間隔を保存する。オンオフは変えない。条件に合わないときは何も保存せず invalid_argument を返す。
-func (u *BotSettingsUsecase) SaveConfig(ctx context.Context, messages []string, intervalMinutes int) (BotSettingsView, error) {
-	cleaned, err := validateScheduleConfig(messages, intervalMinutes)
-	if err != nil {
-		return BotSettingsView{}, err
-	}
-	st, err := u.State.Get(ctx)
-	if err != nil {
-		return BotSettingsView{}, err
-	}
-	next, err := u.update(ctx, func(cur port.BotSettings) port.BotSettings {
-		cur.Messages, cur.IntervalMinutes, cur.ConfigSavedAt = cleaned, intervalMinutes, u.Clock.Now()
-		return cur
-	})
-	if err != nil {
-		return BotSettingsView{}, err
-	}
-	return u.view(next, st), nil
+// PhraseChange は一言の変更で送られた項目。nil の項目は変えない。
+type PhraseChange struct {
+	Text            *string
+	IntervalMinutes *int
+	Usage           *port.PhraseUsage
 }
 
-// SaveTemplate はテンプレートを 1 件登録する。同じ名前があれば上書きする。オンオフと今の文言・間隔は変えない。
-// 保存先の最新の一覧に対して追加するので、別のタブで登録した分を消さない。
+// AddPhrase は一言を一覧の最後に登録する。間隔は 20 分、使い方は使わないにする。
 // 条件に合わないときは何も保存せず invalid_argument を返す。
-func (u *BotSettingsUsecase) SaveTemplate(ctx context.Context, t port.BotTemplate) (BotSettingsView, error) {
-	cleaned, err := validateTemplate(t)
+func (u *BotSettingsUsecase) AddPhrase(ctx context.Context, text string) (BotSettingsView, error) {
+	t, err := cleanPhraseText(text)
 	if err != nil {
 		return BotSettingsView{}, err
 	}
-	return u.changeTemplates(ctx, func(cur []port.BotTemplate) ([]port.BotTemplate, error) {
-		if i := slices.IndexFunc(cur, func(x port.BotTemplate) bool { return x.Name == cleaned.Name }); i >= 0 {
-			next := slices.Clone(cur)
-			next[i] = cleaned
-			return next, nil
+	return u.changePhrases(ctx, func(cur []port.BotPhrase) ([]port.BotPhrase, error) {
+		if len(cur) >= MaxBotPhrases {
+			return nil, invalidPhrase(fmt.Sprintf("一言は %d 件まで登録できます。不要な一言を削除してください", MaxBotPhrases))
 		}
-		if len(cur) >= MaxBotTemplates {
-			return nil, &domain.APIError{Code: domain.ErrCodeInvalidArgument, Message: fmt.Sprintf("テンプレートは %d 件までです。不要なテンプレートを削除してください", MaxBotTemplates)}
+		if err := checkSameText(cur, t, ""); err != nil {
+			return nil, err
 		}
-		return append(slices.Clone(cur), cleaned), nil
+		return append(cur, port.BotPhrase{
+			ID: newPhraseID(), Text: t, IntervalMinutes: DefaultPhraseIntervalMinutes, Usage: port.PhraseUsageOff, ChangedAt: u.Clock.Now(),
+		}), nil
 	})
 }
 
-// DeleteTemplate は名前が一致するテンプレートを削除する。無いときは何もせず今の設定を返す。
-func (u *BotSettingsUsecase) DeleteTemplate(ctx context.Context, name string) (BotSettingsView, error) {
-	name = strings.TrimSpace(name)
-	return u.changeTemplates(ctx, func(cur []port.BotTemplate) ([]port.BotTemplate, error) {
-		return slices.DeleteFunc(slices.Clone(cur), func(x port.BotTemplate) bool { return x.Name == name }), nil
+// UpdatePhrase は一言の文・間隔・使い方のうち、送られた項目だけを変える。
+// 変えた時刻は、使い方か間隔が実際に変わったときだけ更新する。文の変更では、投稿する回の時刻の下限 (slotLowerBound) を変えないため更新しない。
+// 一言が無いときと条件に合わないときは、何も保存せず invalid_argument を返す。
+func (u *BotSettingsUsecase) UpdatePhrase(ctx context.Context, id string, c PhraseChange) (BotSettingsView, error) {
+	c, err := c.clean()
+	if err != nil {
+		return BotSettingsView{}, err
+	}
+	return u.changePhrases(ctx, func(cur []port.BotPhrase) ([]port.BotPhrase, error) {
+		i := slices.IndexFunc(cur, func(p port.BotPhrase) bool { return p.ID == id })
+		if i < 0 {
+			return nil, invalidPhrase("指定した一言が見つかりません。画面を開き直してください")
+		}
+		p := cur[i]
+		if c.Text != nil {
+			p.Text = *c.Text
+		}
+		if err := checkSameText(cur, p.Text, id); err != nil {
+			return nil, err
+		}
+		usage := p.Usage
+		if c.Usage != nil {
+			usage = *c.Usage
+		}
+		if err := checkUsageChange(cur, p.Usage, usage); err != nil {
+			return nil, err
+		}
+		changed := usage != p.Usage
+		p.Usage = usage
+		if c.IntervalMinutes != nil && *c.IntervalMinutes != p.IntervalMinutes {
+			p.IntervalMinutes, changed = *c.IntervalMinutes, true
+		}
+		if changed {
+			p.ChangedAt = u.Clock.Now()
+		}
+		cur[i] = p
+		return cur, nil
 	})
 }
 
-func (u *BotSettingsUsecase) changeTemplates(ctx context.Context, change func([]port.BotTemplate) ([]port.BotTemplate, error)) (BotSettingsView, error) {
+// DeletePhrase は識別子が一致する一言を削除する。無いときは何もせず今の設定を返す。
+func (u *BotSettingsUsecase) DeletePhrase(ctx context.Context, id string) (BotSettingsView, error) {
+	return u.changePhrases(ctx, func(cur []port.BotPhrase) ([]port.BotPhrase, error) {
+		return slices.DeleteFunc(cur, func(p port.BotPhrase) bool { return p.ID == id }), nil
+	})
+}
+
+// changePhrases は保存先の最新の一言の一覧を change で書き換えて保存する。保存が重なったら読み直した一覧で判定し直す。
+// 移行していない記録は、書き換えの前に移行し、移行と操作を 1 回の保存にまとめる。
+func (u *BotSettingsUsecase) changePhrases(ctx context.Context, change func([]port.BotPhrase) ([]port.BotPhrase, error)) (BotSettingsView, error) {
 	st, err := u.State.Get(ctx)
 	if err != nil {
 		return BotSettingsView{}, err
 	}
 	next, err := u.updateE(ctx, func(cur port.BotSettings) (port.BotSettings, error) {
-		t, err := change(templatesOrDefault(cur.Templates))
+		cur = migratePhrases(cur)
+		// メモリの保存先は読み出した一覧と同じ配列を参照しているので、複製してから書き換える。
+		p, err := change(slices.Clone(cur.Phrases))
 		if err != nil {
 			return port.BotSettings{}, err
 		}
-		cur.Templates = t
+		cur.Phrases = p
 		return cur, nil
 	})
 	if err != nil {
@@ -149,46 +178,29 @@ func (u *BotSettingsUsecase) changeTemplates(ctx context.Context, change func([]
 	return u.view(next, st), nil
 }
 
-func validateTemplate(t port.BotTemplate) (port.BotTemplate, error) {
-	invalid := func(msg string) error {
-		return &domain.APIError{Code: domain.ErrCodeInvalidArgument, Message: msg}
-	}
-	name := strings.TrimSpace(t.Name)
-	if name == "" {
-		return port.BotTemplate{}, invalid("テンプレートの名前が空です")
-	}
-	if utf8.RuneCountInString(name) > MaxBotTemplateNameRunes {
-		return port.BotTemplate{}, invalid(fmt.Sprintf("テンプレートの名前は %d 文字以内にしてください", MaxBotTemplateNameRunes))
-	}
-	msgs, err := validateScheduleConfig(t.Messages, t.IntervalMinutes)
-	if err != nil {
-		return port.BotTemplate{}, err
-	}
-	return port.BotTemplate{Name: name, Messages: msgs, IntervalMinutes: t.IntervalMinutes}, nil
-}
-
-func validateScheduleConfig(messages []string, intervalMinutes int) ([]string, error) {
-	invalid := func(msg string) error {
-		return &domain.APIError{Code: domain.ErrCodeInvalidArgument, Message: msg}
-	}
-	if len(messages) < 1 || len(messages) > MaxScheduledMessages {
-		return nil, invalid("文言は 1〜5 件にしてください")
-	}
-	cleaned := make([]string, 0, len(messages))
-	for i, m := range messages {
-		m = strings.TrimSpace(m)
-		if m == "" {
-			return nil, invalid(fmt.Sprintf("%d 件目の文言が空です", i+1))
+// saveMigration は移行した記録を保存し、保存した記録を返す。
+// 別の保存と重なったら読み直し、相手が移行済みにしていればその記録を使う。まだ移行していなければ 1 回だけやり直す。
+func (u *BotSettingsUsecase) saveMigration(ctx context.Context, s port.BotSettings, ver int64) (port.BotSettings, error) {
+	for attempt := 0; ; attempt++ {
+		next := migratePhrases(s)
+		err := u.Store.Save(ctx, next, ver)
+		if err == nil {
+			if u.Scheduler != nil {
+				u.Scheduler.Apply(next)
+			}
+			return next, nil
 		}
-		if utf8.RuneCountInString(m) > MaxScheduledMessageRunes {
-			return nil, invalid(fmt.Sprintf("%d 件目の文言は %d 文字以内にしてください", i+1, MaxScheduledMessageRunes))
+		if !errors.Is(err, port.ErrConflict) || attempt > 0 {
+			return port.BotSettings{}, err
 		}
-		cleaned = append(cleaned, m)
+		s, ver, err = u.Store.Load(ctx)
+		if err != nil {
+			return port.BotSettings{}, err
+		}
+		if s.PhrasesMigrated {
+			return s, nil
+		}
 	}
-	if !slices.Contains(allowedIntervalMinutes, intervalMinutes) {
-		return nil, invalid("間隔は 10・15・20・30・60 分のどれかにしてください")
-	}
-	return cleaned, nil
 }
 
 // update は保存先を読み、change で書き換えて保存し、スケジューラへ反映する。
@@ -230,6 +242,7 @@ func (u *BotSettingsUsecase) view(s port.BotSettings, st domain.LiveState) BotSe
 		IntervalMinutes: scheduleInterval(s),
 		Messages:        scheduleMessages(s),
 		Templates:       templatesOrDefault(s.Templates),
+		Phrases:         phrasesOrEmpty(s.Phrases),
 	}
 }
 
@@ -247,4 +260,13 @@ func templatesOrDefault(t []port.BotTemplate) []port.BotTemplate {
 		}}
 	}
 	return t
+}
+
+// phrasesOrEmpty は、一言が 0 件の記録でも応答の phrases を null でなく空の一覧にする。
+// 空の一覧を保存すると記録から項目が消え、読み込みで nil になるため。
+func phrasesOrEmpty(ps []port.BotPhrase) []port.BotPhrase {
+	if ps == nil {
+		return []port.BotPhrase{}
+	}
+	return ps
 }

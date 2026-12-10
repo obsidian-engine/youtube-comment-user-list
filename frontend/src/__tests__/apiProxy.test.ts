@@ -36,21 +36,30 @@ describe('api proxy', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('https://backend.example.com/live-now')
   })
 
-  it('forwards the bot templates path', async () => {
+  it('forwards the bot phrases path', async () => {
     const res = await proxy.fetch(
-      new Request('https://app.example.com/api/proxy?path=bot-settings/templates', { method: 'PUT', body: '{"name":"a","messages":["b"],"intervalMinutes":20}' }),
+      new Request('https://app.example.com/api/proxy?path=bot-settings/phrases', { method: 'POST', body: '{"text":"a"}' }),
     )
     expect(res.status).toBe(200)
-    expect(fetchMock.mock.calls[0][0]).toBe('https://backend.example.com/bot-settings/templates')
+    expect(fetchMock.mock.calls[0][0]).toBe('https://backend.example.com/bot-settings/phrases')
   })
 
-  it('forwards the bot template delete path', async () => {
+  it('forwards the bot phrase delete path', async () => {
     const res = await proxy.fetch(
-      new Request('https://app.example.com/api/proxy?path=bot-settings/templates/delete', { method: 'POST', body: '{"name":"a"}' }),
+      new Request('https://app.example.com/api/proxy?path=bot-settings/phrases/delete', { method: 'POST', body: '{"id":"a"}' }),
     )
     expect(res.status).toBe(200)
-    expect(fetchMock.mock.calls[0][0]).toBe('https://backend.example.com/bot-settings/templates/delete')
+    expect(fetchMock.mock.calls[0][0]).toBe('https://backend.example.com/bot-settings/phrases/delete')
   })
+
+  it.each(['bot-settings/config', 'bot-settings/templates', 'bot-settings/templates/delete'])(
+    'rejects the removed path %s',
+    async (path) => {
+      const res = await proxy.fetch(new Request(`https://app.example.com/api/proxy?path=${path}`, { method: 'POST', body: '{}' }))
+      expect(res.status).toBe(404)
+      expect(fetchMock).not.toHaveBeenCalled()
+    },
+  )
 
   it('forwards the bot settings path', async () => {
     const res = await proxy.fetch(
