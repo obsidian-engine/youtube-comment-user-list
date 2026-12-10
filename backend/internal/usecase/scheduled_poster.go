@@ -64,12 +64,17 @@ func scheduleInterval(s port.BotSettings) int {
 	return s.IntervalMinutes
 }
 
-// slotLowerBound は回にできる時刻の下限を返す。オンにした時刻と、文言と間隔を保存した時刻の遅いほう。
-func slotLowerBound(s port.BotSettings) time.Time {
-	if s.ConfigSavedAt.After(s.EnabledAt) {
-		return s.ConfigSavedAt
+// slotLowerBound は回にできる時刻の下限を返す。オンにした時刻、文言と間隔を保存した時刻、配信が始まった時刻のうち最も遅いもの。
+// 予約中にオンにしたときは配信が始まった時刻が最も遅くなり、配信の開始の直後に投稿せず、開始の後の最初の区切りから投稿する。
+func slotLowerBound(s port.BotSettings, st domain.LiveState) time.Time {
+	lb := s.EnabledAt
+	if s.ConfigSavedAt.After(lb) {
+		lb = s.ConfigSavedAt
 	}
-	return s.EnabledAt
+	if st.StartedAt.After(lb) {
+		lb = st.StartedAt
+	}
+	return lb
 }
 
 // scheduledPostTimeout は 1 回の OnStatus で保存先と YouTube を呼ぶ時間の上限。
@@ -108,7 +113,7 @@ func (p *ScheduledPoster) OnStatus(ctx context.Context, st domain.LiveState) {
 	if !isBotTarget(p.settings, st) {
 		return
 	}
-	slot := latestSlot(now, slotLowerBound(p.settings), scheduleInterval(p.settings))
+	slot := latestSlot(now, slotLowerBound(p.settings, st), scheduleInterval(p.settings))
 	prog := p.ensureProgress(p.settings, time.Time{})
 	round := prog.round
 	if round != nil && !slot.IsZero() && slot.After(round.slot) {
@@ -168,12 +173,12 @@ func (p *ScheduledPoster) reload(ctx context.Context, st domain.LiveState, now t
 	p.settings = s
 	if s.Enabled {
 		// 起動の直後や反映の直後に、過ぎた回の文言をまとめて投稿しないよう、最新の回を投稿済みとみなす。
-		p.ensureProgress(s, latestSlot(now, slotLowerBound(s), scheduleInterval(s)))
+		p.ensureProgress(s, latestSlot(now, slotLowerBound(s, st), scheduleInterval(s)))
 	}
 	return nil
 }
 
-// disableIfNotTarget は保存先を読み、今の配信が対象でなければオフに上書きする。
+// disableIfNotTarget は保存先を読み、オンの対象が今の配信でも予約中の配信でもなければオフに上書きする。
 // 別のサーバの保存と重なって ErrConflict になったときは、読み直して 1 回だけやり直す。
 func (p *ScheduledPoster) disableIfNotTarget(ctx context.Context, st domain.LiveState) (port.BotSettings, error) {
 	var err error
@@ -184,7 +189,7 @@ func (p *ScheduledPoster) disableIfNotTarget(ctx context.Context, st domain.Live
 		if err != nil {
 			return port.BotSettings{}, err
 		}
-		if !s.Enabled || isBotTarget(s, st) {
+		if !s.Enabled || isBotTarget(s, st) || isBotReserved(s, st) {
 			return s, nil
 		}
 		off := s.Off()
@@ -208,6 +213,11 @@ func sameOnOff(a, b port.BotSettings) bool {
 // isBotTarget は、保存先がオンで、対象の配信が今の配信中の配信かを返す。画面の表示と投稿の可否はこの 1 つの判定で決める。
 func isBotTarget(s port.BotSettings, st domain.LiveState) bool {
 	return s.Enabled && st.Status == domain.StatusActive && s.VideoID != "" && s.VideoID == st.VideoID
+}
+
+// isBotReserved は、保存先がオンで、対象の配信が今予約中の配信かを返す。予約中は投稿せず、配信が始まると isBotTarget が真になる。
+func isBotReserved(s port.BotSettings, st domain.LiveState) bool {
+	return s.Enabled && st.Status == domain.StatusReserved && s.VideoID != "" && s.VideoID == st.VideoID
 }
 
 // ensureProgress は (配信, オンにした時刻) の組の記録を返す。記録が無いときは done を初期値にして作る。

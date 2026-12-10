@@ -269,3 +269,15 @@ func TestSaveTemplate_RejectsOverLimitButAllowsOverwrite(t *testing.T) {
 		t.Fatalf("上限でも上書きはできるはず: %v", err)
 	}
 }
+
+func TestBotSettings_EnableWhileReserved(t *testing.T) {
+	uc, store := newBotSettingsFixture(t, domain.LiveState{Status: domain.StatusReserved, VideoID: "v1"})
+	out, err := uc.Set(context.Background(), true)
+	if err != nil || !out.Enabled || out.Live || !out.Reserved {
+		t.Fatalf("out=%+v err=%v", out, err)
+	}
+	s, _, _ := store.Load(context.Background())
+	if !s.Enabled || s.VideoID != "v1" {
+		t.Fatalf("保存先 = %+v", s)
+	}
+}
