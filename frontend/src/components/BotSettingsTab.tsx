@@ -512,7 +512,7 @@ export function BotSettingsTab({ status, videoId }: Props) {
         ) : (
           <p style={noteStyle}>
             {settings.enabled && settings.reserved
-              ? '予約中です。配信が始まったら、最初の区切りの時刻から投稿します'
+              ? '予約中です。配信が始まった後の回から、画面を開いていて名前読み上げの自動更新がオンの間に投稿します'
               : '画面を開いていて、名前読み上げの自動更新がオンの間に投稿します'}
           </p>
         )}

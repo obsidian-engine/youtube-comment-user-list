@@ -16,7 +16,9 @@ describe('BotSettingsTab', () => {
     render(<BotSettingsTab />)
     const box = await screen.findByRole('checkbox', { name: '定期投稿 bot' })
     expect(box).toBeDisabled()
-    expect(screen.getByText('配信中か、名前読み上げで配信を予約している間だけオンにできます')).toBeInTheDocument()
+    expect(
+      screen.getByText('配信中か、名前読み上げで配信を予約している間だけオンにできます'),
+    ).toBeInTheDocument()
   })
 
   test('配信中ならオンにでき、保存した状態を表示する', async () => {
@@ -105,7 +107,9 @@ describe('BotSettingsTab', () => {
     fireEvent.click(box)
     await waitFor(() => expect(box).toBeChecked())
     expect(
-      screen.getByText('予約中です。配信が始まったら、最初の区切りの時刻から投稿します'),
+      screen.getByText(
+        '予約中です。配信が始まった後の回から、画面を開いていて名前読み上げの自動更新がオンの間に投稿します',
+      ),
     ).toBeInTheDocument()
   })
 
@@ -116,7 +120,9 @@ describe('BotSettingsTab', () => {
     expect(
       screen.getByText('画面を開いていて、名前読み上げの自動更新がオンの間に投稿します'),
     ).toBeInTheDocument()
-    expect(screen.queryByText('配信中か、名前読み上げで配信を予約している間だけオンにできます')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('配信中か、名前読み上げで配信を予約している間だけオンにできます'),
+    ).not.toBeInTheDocument()
   })
 
   test('投稿の時刻を間隔から組み立てる', () => {
