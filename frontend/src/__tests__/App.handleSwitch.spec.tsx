@@ -79,7 +79,6 @@ describe('App - handleSwitch', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
-    localStorage.setItem('activeTab', 'users')
   })
 
   it('切替ボタン押下時に clearComments が呼ばれる', async () => {

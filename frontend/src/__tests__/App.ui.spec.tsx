@@ -24,4 +24,14 @@ describe('App UI', () => {
     expect(screen.getByText('名前')).toBeInTheDocument()
     expect(screen.getByText('ユーザーがいません。')).toBeInTheDocument()
   })
+
+  test('前回ほかのタブを開いていても、名前読み上げのタブで開く', async () => {
+    const getItem = vi
+      .spyOn(window.localStorage, 'getItem')
+      .mockImplementation((k) => (k === 'activeTab' ? 'votes' : null))
+    render(<App />)
+
+    expect(await screen.findByRole('tab', { name: '名前読み上げ' })).toHaveAttribute('aria-selected', 'true')
+    getItem.mockRestore()
+  })
 })

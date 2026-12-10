@@ -10,6 +10,7 @@ import { Controls } from './components/Controls'
 import { UserTable } from './components/UserTable'
 import { Toast } from './components/Toast'
 import { Tabs } from './components/Tabs'
+import { ToolLauncher } from './components/ToolLauncher'
 import type { TabType } from './components/Tabs'
 import { CommentControls } from './components/CommentTab/CommentControls'
 import { CommentList } from './components/common/CommentList'
@@ -31,15 +32,7 @@ export default function App() {
   const hiddenState = useHiddenState()
   const pollCount = usePollCount()
   const [showCommentTime, setShowCommentTime] = useState(true)
-  const [activeTab, setActiveTab] = useState<TabType>(() => {
-    const saved = localStorage.getItem('activeTab')
-    return (saved as TabType) || 'users'
-  })
-
-  const handleTabChange = (tab: TabType) => {
-    setActiveTab(tab)
-    localStorage.setItem('activeTab', tab)
-  }
+  const [activeTab, setActiveTab] = useState<TabType>('users')
 
   const handleSwitch = async () => {
     logEntries.clear()
@@ -99,8 +92,9 @@ export default function App() {
   return (
     <div className="min-h-dvh" style={{ background: 'var(--c-bg)', color: 'var(--c-ink)' }}>
       <main className="relative z-10 mx-auto max-w-4xl px-4 md:px-6 py-6 md:py-10 space-y-6 md:space-y-8">
+        <ToolLauncher />
         <div className="flex items-center">
-          <Tabs activeTab={activeTab} onTabChange={handleTabChange} />
+          <Tabs activeTab={activeTab} onTabChange={setActiveTab} />
         </div>
 
         {errorMsg && <ErrorBanner message={errorMsg} />}
