@@ -27,6 +27,10 @@ type BotSettings struct {
 	// 一言を全部削除した記録と移行の前の記録を区別するため、一言の件数でなく PhrasesMigrated で判定する。
 	Phrases         []BotPhrase `json:"phrases,omitempty"`
 	PhrasesMigrated bool        `json:"phrasesMigrated,omitempty"`
+
+	// OnceVideoID は今回の一言を紐付けた配信の動画 ID。今回の一言は全部同じ配信に紐付くので、記録には 1 つだけ保存する。
+	// 空は紐付けていない状態。
+	OnceVideoID string `json:"onceVideoId,omitempty"`
 }
 
 // PhraseUsage は一言の使い方。保存した記録を読んで意味が分かるように文字列で保存する。
@@ -38,7 +42,7 @@ const (
 	PhraseUsageAlways PhraseUsage = "always" // 毎回使う
 )
 
-// BotPhrase は 1 件ずつ登録した定期投稿の一言。ChangedAt は使い方か間隔を変えた時刻で、文の変更では変えない。
+// BotPhrase は 1 件ずつ登録した定期投稿の一言。ChangedAt は使い方か間隔を変えた時刻で、文の変更と、今回の一言の自動の解除では変えない。
 type BotPhrase struct {
 	ID              string      `json:"id"`
 	Text            string      `json:"text"`

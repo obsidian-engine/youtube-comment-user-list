@@ -139,3 +139,23 @@ func TestBotSettings_RemovedEndpoints(t *testing.T) {
 		}
 	}
 }
+
+func TestBotSettings_PutOnWithoutActivePhrasesReturns409(t *testing.T) {
+	router, store := newBotSettingsRouter(t, domain.LiveState{Status: domain.StatusActive, VideoID: "v1"})
+	off := port.BotSettings{PhrasesMigrated: true, Phrases: []port.BotPhrase{{ID: "a", Text: "a", IntervalMinutes: 20, Usage: port.PhraseUsageOff}}}
+	if err := store.Save(context.Background(), off, 0); err != nil {
+		t.Fatal(err)
+	}
+	if rec := putBotSettings(router, `{"enabled":true}`); rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	get := httptest.NewRecorder()
+	router.ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/bot-settings", nil))
+	var out map[string]any
+	if err := json.Unmarshal(get.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["enabled"] != false || out["noPostReason"] == "" {
+		t.Fatalf("GET = %s", get.Body.String())
+	}
+}

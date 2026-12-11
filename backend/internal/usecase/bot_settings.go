@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/adapter/logging"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/domain"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/port"
 )
@@ -21,6 +22,8 @@ type BotSettingsView struct {
 	Templates       []port.BotTemplate `json:"templates"`
 	// Phrases は登録した一言の一覧。Messages・IntervalMinutes・Templates は古い画面のために、保存した古い項目から計算して返す
 	Phrases []port.BotPhrase `json:"phrases"`
+	// NoPostReason は、オンにしても投稿しない理由。投稿できる状態なら空にする
+	NoPostReason string `json:"noPostReason"`
 }
 
 // MaxScheduledMessageRunes は一言 1 件の文字数の上限。
@@ -35,26 +38,21 @@ type BotSettingsUsecase struct {
 }
 
 // Get は、保存先がオンで、対象の配信が今の配信中か予約中の配信のときだけオンを返す。
-// 移行していない記録は、一言の一覧へ移行して保存してから返す。保存していない識別子を画面へ返さないよう、保存に失敗したら失敗を返す。
+// 移行していない記録の移行と、今回の一言の紐付けと解除を保存してから返す。
+// 移行の保存に失敗したときは失敗を返し、紐付けと解除だけの保存に失敗したときは反映した記録を返す。
 func (u *BotSettingsUsecase) Get(ctx context.Context) (BotSettingsView, error) {
 	st, err := u.State.Get(ctx)
 	if err != nil {
 		return BotSettingsView{}, err
 	}
-	s, ver, err := u.Store.Load(ctx)
+	s, err := u.saveSynced(ctx, st)
 	if err != nil {
 		return BotSettingsView{}, err
-	}
-	if !s.PhrasesMigrated {
-		s, err = u.saveMigration(ctx, s, ver)
-		if err != nil {
-			return BotSettingsView{}, err
-		}
 	}
 	return u.view(s, st), nil
 }
 
-// Set はオンオフを保存する。配信中でも予約中でもないときにオンにしようとしたら conflict を返し、何も保存しない。
+// Set はオンオフを保存する。配信中でも予約中でもないときと、使う一言が 0 件のときにオンにしようとしたら conflict を返し、何も保存しない。
 func (u *BotSettingsUsecase) Set(ctx context.Context, enabled bool) (BotSettingsView, error) {
 	st, err := u.State.Get(ctx)
 	if err != nil {
@@ -68,12 +66,17 @@ func (u *BotSettingsUsecase) Set(ctx context.Context, enabled bool) (BotSettings
 			return BotSettingsView{}, &domain.APIError{Code: domain.ErrCodeConflict, Message: "定期投稿は配信中か予約中だけオンにできます"}
 		}
 	}
-	next, err := u.update(ctx, func(cur port.BotSettings) port.BotSettings {
+	next, err := u.update(ctx, func(cur port.BotSettings) (port.BotSettings, error) {
+		cur, _ = syncOncePhrases(migratePhrases(cur), st)
 		if !enabled {
-			return cur.Off()
+			return cur.Off(), nil
+		}
+		// 解除する前の一覧で件数を集計すると、前の配信の今回の一言も使う一言に含め、何も投稿しない状態でオンにできるので、解除した後の一覧で集計する。
+		if countActivePhrases(cur.Phrases) == 0 {
+			return port.BotSettings{}, &domain.APIError{Code: domain.ErrCodeConflict, Message: "使う一言が 0 件なので、定期投稿をオンにできません"}
 		}
 		cur.Enabled, cur.VideoID, cur.EnabledAt = true, st.VideoID, u.Clock.Now()
-		return cur
+		return cur, nil
 	})
 	if err != nil {
 		return BotSettingsView{}, err
@@ -162,14 +165,17 @@ func (u *BotSettingsUsecase) changePhrases(ctx context.Context, change func([]po
 	if err != nil {
 		return BotSettingsView{}, err
 	}
-	next, err := u.updateE(ctx, func(cur port.BotSettings) (port.BotSettings, error) {
-		cur = migratePhrases(cur)
+	next, err := u.update(ctx, func(cur port.BotSettings) (port.BotSettings, error) {
+		// 前の配信の今回の一言を解除せずに書き換えると、その一言を使う一言の上限の件数に含めてしまうので、書き換えの前に解除する。
+		cur, _ = syncOncePhrases(migratePhrases(cur), st)
 		// メモリの保存先は読み出した一覧と同じ配列を参照しているので、複製してから書き換える。
 		p, err := change(slices.Clone(cur.Phrases))
 		if err != nil {
 			return port.BotSettings{}, err
 		}
 		cur.Phrases = p
+		// 書き換えの前の反映だけでは、書き換えで今回にした一言が今の配信に紐付かないので、書き換えた後にも反映する。
+		cur, _ = syncOncePhrases(cur, st)
 		return cur, nil
 	})
 	if err != nil {
@@ -178,39 +184,41 @@ func (u *BotSettingsUsecase) changePhrases(ctx context.Context, change func([]po
 	return u.view(next, st), nil
 }
 
-// saveMigration は移行した記録を保存し、保存した記録を返す。
-// 別の保存と重なったら読み直し、相手が移行済みにしていればその記録を使う。まだ移行していなければ 1 回だけやり直す。
-func (u *BotSettingsUsecase) saveMigration(ctx context.Context, s port.BotSettings, ver int64) (port.BotSettings, error) {
+// saveSynced は保存先を読み、移行と今回の一言の紐付けと解除を反映した記録を返す。記録が変わるときは 1 回の保存にまとめる。
+// 別の保存と重なったら、読み直した記録で判定し直す (1 回まで)。
+func (u *BotSettingsUsecase) saveSynced(ctx context.Context, st domain.LiveState) (port.BotSettings, error) {
 	for attempt := 0; ; attempt++ {
-		next := migratePhrases(s)
-		err := u.Store.Save(ctx, next, ver)
+		cur, ver, err := u.Store.Load(ctx)
+		if err != nil {
+			return port.BotSettings{}, err
+		}
+		next, changed := syncOncePhrases(migratePhrases(cur), st)
+		if !changed && cur.PhrasesMigrated {
+			return next, nil
+		}
+		err = u.Store.Save(ctx, next, ver)
 		if err == nil {
 			if u.Scheduler != nil {
 				u.Scheduler.Apply(next)
 			}
 			return next, nil
 		}
-		if !errors.Is(err, port.ErrConflict) || attempt > 0 {
+		if errors.Is(err, port.ErrConflict) && attempt == 0 {
+			continue
+		}
+		// 保存していない移行の識別子を画面へ返すと、次の取得で移行し直して識別子が変わり、画面から変更・削除できなくなるので、移行を保存できなかったときは失敗を返す。
+		if !cur.PhrasesMigrated {
 			return port.BotSettings{}, err
 		}
-		s, ver, err = u.Store.Load(ctx)
-		if err != nil {
-			return port.BotSettings{}, err
-		}
-		if s.PhrasesMigrated {
-			return s, nil
-		}
+		// 紐付けと解除だけの保存の失敗は、投稿の処理と次の取得が保存をやり直すので、反映した記録を返す。
+		logging.Log(ctx, "warn", "BOT_SETTINGS", "save once phrases failed: %v", err)
+		return next, nil
 	}
 }
 
-// update は保存先を読み、change で書き換えて保存し、スケジューラへ反映する。
+// update は保存先を読み、change で書き換えて保存し、スケジューラへ反映する。change が error を返したら何も保存せずにその error を返す。
 // 同時に保存されて ErrConflict になったときは、読み直して 1 回だけやり直す (後から保存した内容が有効になる)。
-func (u *BotSettingsUsecase) update(ctx context.Context, change func(port.BotSettings) port.BotSettings) (port.BotSettings, error) {
-	return u.updateE(ctx, func(cur port.BotSettings) (port.BotSettings, error) { return change(cur), nil })
-}
-
-// updateE は update と同じで、change が error を返したら何も保存せずにその error を返す。
-func (u *BotSettingsUsecase) updateE(ctx context.Context, change func(port.BotSettings) (port.BotSettings, error)) (port.BotSettings, error) {
+func (u *BotSettingsUsecase) update(ctx context.Context, change func(port.BotSettings) (port.BotSettings, error)) (port.BotSettings, error) {
 	for attempt := 0; ; attempt++ {
 		cur, ver, err := u.Store.Load(ctx)
 		if err != nil {
@@ -243,7 +251,16 @@ func (u *BotSettingsUsecase) view(s port.BotSettings, st domain.LiveState) BotSe
 		Messages:        scheduleMessages(s),
 		Templates:       templatesOrDefault(s.Templates),
 		Phrases:         phrasesOrEmpty(s.Phrases),
+		NoPostReason:    noPostReason(s),
 	}
+}
+
+// noPostReason は、使う一言が 0 件なら投稿しない理由を返す。それ以外は空を返す。
+func noPostReason(s port.BotSettings) string {
+	if countActivePhrases(s.Phrases) == 0 {
+		return "使う一言が 0 件なので投稿しません。一言を毎回か今回にしてください"
+	}
+	return ""
 }
 
 // DefaultBotTemplateName は、一度も登録していないときに一覧へ表示するテンプレートの名前。

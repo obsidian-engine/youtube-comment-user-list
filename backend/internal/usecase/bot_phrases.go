@@ -150,14 +150,53 @@ func checkUsageChange(phrases []port.BotPhrase, from, to port.PhraseUsage) error
 	if from == port.PhraseUsageAlways {
 		return invalidPhrase("毎回使う一言は今回だけにできません。使わないにしてから今回を指定してください")
 	}
-	active := 0
-	for _, p := range phrases {
-		if p.Usage != port.PhraseUsageOff {
-			active++
-		}
-	}
-	if active >= MaxActiveBotPhrases {
+	if countActivePhrases(phrases) >= MaxActiveBotPhrases {
 		return invalidPhrase(fmt.Sprintf("使う一言は %d 件までです。ほかの一言を使わないにしてから指定してください", MaxActiveBotPhrases))
 	}
 	return nil
+}
+
+// countActivePhrases は使う一言 (毎回と今回) の件数を返す。紐付けの無い今回の一言も含める。
+func countActivePhrases(phrases []port.BotPhrase) int {
+	n := 0
+	for _, p := range phrases {
+		if p.Usage != port.PhraseUsageOff {
+			n++
+		}
+	}
+	return n
+}
+
+func isOncePhrase(p port.BotPhrase) bool { return p.Usage == port.PhraseUsageOnce }
+
+// syncOncePhrases は、今回の一言の紐付けを配信の状態に合わせた記録と、記録が変わったかを返す。
+// 紐付けた配信が配信中でなくなったら (終了・リセット・別の配信・次の予約)、今回の一言を全部使わないにして紐付けを消す。
+func syncOncePhrases(s port.BotSettings, st domain.LiveState) (port.BotSettings, bool) {
+	if !slices.ContainsFunc(s.Phrases, isOncePhrase) {
+		changed := s.OnceVideoID != ""
+		s.OnceVideoID = ""
+		return s, changed
+	}
+	if s.OnceVideoID == "" {
+		// 予約中と待機中は紐付ける配信が決まっていないので、配信が始まるまで紐付けない。
+		// 画面を一度も開かずに配信が終わると紐付けないまま残り、次の配信で使う。その配信では投稿も起きていないので受け入れる。
+		if st.Status != domain.StatusActive || st.VideoID == "" {
+			return s, false
+		}
+		s.OnceVideoID = st.VideoID
+		return s, true
+	}
+	if st.Status == domain.StatusActive && st.VideoID == s.OnceVideoID {
+		return s, false
+	}
+	// 同じ配信へ切り替え直したときに YouTube の API がエラーを返すと、待機中になって解除する。頻度が低く、使い方を指定し直せば済むので受け入れる。
+	// メモリの保存先は読み出した一覧と同じ配列を参照しているので、複製してから書き換える。
+	phrases := slices.Clone(s.Phrases)
+	for i := range phrases {
+		if isOncePhrase(phrases[i]) {
+			phrases[i].Usage = port.PhraseUsageOff
+		}
+	}
+	s.Phrases, s.OnceVideoID = phrases, ""
+	return s, true
 }
