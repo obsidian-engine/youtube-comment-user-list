@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   getBotSettings,
-  putBotConfig,
   putBotSettings,
-  putBotTemplate,
-  deleteBotTemplate,
+  postBotPhrase,
+  putBotPhrase,
+  deleteBotPhrase,
 } from '../utils/api'
 import { BackendError } from '../utils/api'
-import type { BotSettings, BotTemplate } from '../utils/api'
+import type { BotPhraseChange, BotSettings } from '../utils/api'
 
 // liveKey は配信の status と videoId。配信が終わるか切り替わるとサーバ側で自動でオフになるので、変わったら読み直す
 export function useBotSettings(liveKey?: string) {
@@ -43,7 +43,7 @@ export function useBotSettings(liveKey?: string) {
     }
   }, [settings])
 
-  // テンプレートの保存・削除と、投稿の内容の切り替え。失敗の理由を返す (成功なら null)。
+  // 一言の登録・変更・削除。失敗の理由を返す (成功なら null)。
   // 理由は操作した行の近くに表示するので、hook では保持しない
   const request = useCallback(async (call: () => Promise<BotSettings>) => {
     try {
@@ -53,15 +53,12 @@ export function useBotSettings(liveKey?: string) {
       return e instanceof BackendError && e.httpCode === 400 ? e.message : ''
     }
   }, [])
-  const applyTemplate = useCallback(
-    (t: BotTemplate) => request(() => putBotConfig(t.messages, t.intervalMinutes)),
+  const addPhrase = useCallback((text: string) => request(() => postBotPhrase(text)), [request])
+  const updatePhrase = useCallback(
+    (id: string, change: BotPhraseChange) => request(() => putBotPhrase(id, change)),
     [request],
   )
-  const putTemplate = useCallback((t: BotTemplate) => request(() => putBotTemplate(t)), [request])
-  const deleteTemplate = useCallback(
-    (name: string) => request(() => deleteBotTemplate(name)),
-    [request],
-  )
+  const deletePhrase = useCallback((id: string) => request(() => deleteBotPhrase(id)), [request])
 
-  return { settings, error, toggle, applyTemplate, putTemplate, deleteTemplate }
+  return { settings, error, toggle, addPhrase, updatePhrase, deletePhrase }
 }

@@ -1,15 +1,17 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react'
 import { describe, test, expect } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../mocks/setup'
 import { __mock } from '../../mocks/handlers'
-import {
-  BotSettingsTab,
-  formatPostTimes,
-  nextPostTime,
-  postsPerHour,
-  streamHoursWithinQuota,
-} from '../BotSettingsTab'
+import type { BotPhrase } from '../../utils/api'
+import { BotSettingsTab, nextPostTime, postsPerHour, streamHoursWithinQuota } from '../BotSettingsTab'
+
+const phrase = (id: string, usage: BotPhrase['usage'], intervalMinutes = 20): BotPhrase => ({
+  id,
+  text: `一言 ${id}`,
+  intervalMinutes,
+  usage,
+})
 
 describe('BotSettingsTab', () => {
   test('配信中でないときはチェックボックスを無効にし、理由を表示する', async () => {
@@ -43,8 +45,7 @@ describe('BotSettingsTab', () => {
           enabled: false,
           live: true,
           available: true,
-          intervalMinutes: 20,
-          messages: [],
+          phrases: [phrase('a', 'always')],
         })
       }),
       http.put('*/bot-settings', () => HttpResponse.json({ error: 'not live' }, { status: 409 })),
@@ -85,8 +86,7 @@ describe('BotSettingsTab', () => {
           enabled: false,
           live: true,
           available: false,
-          intervalMinutes: 20,
-          messages: [],
+          phrases: [phrase('a', 'always')],
         }),
       ),
     )
@@ -125,25 +125,21 @@ describe('BotSettingsTab', () => {
     ).not.toBeInTheDocument()
   })
 
-  test('投稿の時刻を間隔から組み立てる', () => {
-    expect(formatPostTimes(20)).toBe('毎時 00 分・20 分・40 分 (日本時間)')
-    expect(formatPostTimes(30)).toBe('毎時 00 分・30 分 (日本時間)')
-  })
-
   test('設定を読み込めなかったらエラーを表示する', async () => {
     server.use(http.get('*/bot-settings', () => new HttpResponse(null, { status: 500 })))
     render(<BotSettingsTab />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Bot の設定を読み込めませんでした')
   })
 
-  test('投稿の時刻を数える関数と、次の投稿時刻を返す関数', () => {
-    expect(postsPerHour(4, 10)).toBe(24)
-    expect(postsPerHour(2, 10)).toBe(12)
+  test('投稿の件数と足りる配信の長さを、使う一言の間隔から求める', () => {
+    expect(postsPerHour([20, 20, 20])).toBe(9)
+    expect(streamHoursWithinQuota([20, 20, 20])).toBe(13)
+    expect(streamHoursWithinQuota([20, 60, 60])).toBe(16)
     // 2026-12-05 12:07 UTC = 21:07 JST
     const now = new Date('2026-12-05T12:07:00Z')
     expect(nextPostTime(20, now)).toBe('21:20')
-    expect(nextPostTime(60, now)).toBe('22:00')
-    expect(nextPostTime(10, new Date('2026-12-05T14:55:00Z'))).toBe('00:00')
+    expect(nextPostTime(90, now)).toBe('22:30')
+    expect(nextPostTime(120, new Date('2026-12-05T14:55:00Z'))).toBe('00:00')
   })
 
   const ready = async () => {
@@ -151,254 +147,211 @@ describe('BotSettingsTab', () => {
     await screen.findByRole('checkbox', { name: '定期投稿 bot' })
   }
 
-  // 「+ テンプレートを追加」で行の中の入力欄を開き、名前と文言を入力して保存する
-  const addTemplate = async (name: string, message: string, interval = '30') => {
-    fireEvent.click(screen.getByRole('button', { name: 'テンプレートを追加' }))
-    fireEvent.change(screen.getByLabelText('テンプレートの名前'), { target: { value: name } })
-    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: message } })
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: interval } })
-    fireEvent.click(screen.getByRole('button', { name: '保存' }))
-    await screen.findByText(`「${name}」を保存しました`)
+  const rows = () => within(screen.getByRole('list', { name: '登録した一言' })).getAllByRole('listitem')
+
+  const addPhrase = (text: string) => {
+    fireEvent.change(screen.getByLabelText('新しい一言'), { target: { value: text } })
+    fireEvent.click(screen.getByRole('button', { name: '一言を追加' }))
   }
 
-  test('初期は麻雀配信用を使用中として表示し、入力欄は開かない', async () => {
-    await ready()
-    expect(screen.getByText('麻雀配信用')).toBeInTheDocument()
-    expect(screen.getByText('● 使用中')).toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: 'テンプレート 麻雀配信用 を使う' }),
-    ).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('文言 1')).not.toBeInTheDocument()
-  })
-
-  test('テンプレートを追加しても投稿の内容は変わらず、「使う」で切り替える', async () => {
-    __mock.botEnabled = true
-    __mock.botLive = true
-    await ready()
-    await addTemplate('雑談用', '雑談の文言')
-    expect(screen.getByRole('list', { name: 'テンプレート 雑談用 の文言' })).toHaveTextContent(
-      '雑談の文言',
+  test('一言を追加すると一覧の最後に表示し、同じ文は登録の通信をせずに理由を表示する', async () => {
+    let posts = 0
+    server.use(
+      http.post('*/bot-settings/phrases', () => {
+        posts++
+      }),
     )
-    expect(screen.getAllByText('● 使用中')).toHaveLength(1)
-    fireEvent.click(screen.getByRole('button', { name: 'テンプレート 雑談用 を使う' }))
-    expect(
-      await screen.findByText(/「雑談用」に切り替えました。次の投稿は \d\d:\d\d です/),
-    ).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'テンプレート 雑談用 を使う' })).toBeNull()
-    expect(
-      screen.getByRole('button', { name: 'テンプレート 麻雀配信用 を使う' }),
-    ).toBeInTheDocument()
+    await ready()
+    expect(rows()).toHaveLength(2)
+
+    addPhrase('チャンネル登録よろしくね')
+    await screen.findByText('一言を登録しました。投稿に使うときは「毎回」か「今回」にしてください')
+    expect(rows()).toHaveLength(3)
+    expect(rows()[2]).toHaveTextContent('チャンネル登録よろしくね')
+    expect(posts).toBe(1)
+
+    addPhrase('  チャンネル登録よろしくね  ')
+    expect(await screen.findByRole('alert')).toHaveTextContent('同じ一言がすでに登録されています')
+    expect(posts).toBe(1)
+    expect(rows()).toHaveLength(3)
   })
 
-  test('bot がオフなら、次の投稿時刻の代わりにオンにした後から投稿すると表示する', async () => {
+  test('追加した一言は間隔が 20 分で、間隔は 20・30・60・90・120 分から指定できる', async () => {
     await ready()
-    await addTemplate('雑談用', '雑談の文言')
-    fireEvent.click(screen.getByRole('button', { name: 'テンプレート 雑談用 を使う' }))
-    expect(
-      await screen.findByText(
-        '「雑談用」に切り替えました。bot をオンにした後の回から、この内容で投稿します',
-      ),
-    ).toBeInTheDocument()
+    addPhrase('新しい一言')
+    await screen.findByText('一言を登録しました。投稿に使うときは「毎回」か「今回」にしてください')
+    const select = screen.getByLabelText('一言 3 の間隔') as HTMLSelectElement
+    expect(select.value).toBe('20')
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(['20', '30', '60', '90', '120'])
+    expect((screen.getByLabelText('一言 3 の使い方') as HTMLSelectElement).value).toBe('off')
   })
 
-  test('使っていないテンプレートを編集しても、投稿の内容は変わらない', async () => {
-    await ready()
-    await addTemplate('雑談用', '雑談の文言')
-    fireEvent.click(screen.getByRole('button', { name: 'テンプレート 雑談用 を編集' }))
-    expect(screen.getByLabelText('文言 1')).toHaveValue('雑談の文言')
-    // 編集中は、ほかの行の操作を無効にする
-    expect(screen.getByRole('button', { name: 'テンプレート 麻雀配信用 を編集' })).toBeDisabled()
-    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '雑談の文言 (改)' } })
-    fireEvent.click(screen.getByRole('button', { name: '保存' }))
-    expect(await screen.findByText('「雑談用」を保存しました')).toBeInTheDocument()
-    expect(screen.getByRole('list', { name: 'テンプレート 雑談用 の文言' })).toHaveTextContent(
-      '雑談の文言 (改)',
+  test('一言の文を編集でき、ほかの一言と同じ文には変えられず、削除は 2 回押すと行が無くなる', async () => {
+    let puts = 0
+    server.use(
+      http.put('*/bot-settings/phrases', () => {
+        puts++
+      }),
     )
-    expect(
-      screen.queryByRole('list', { name: 'テンプレート 麻雀配信用 の文言' }),
-    ).toBeInTheDocument()
-    expect(screen.getAllByText('● 使用中')).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'テンプレート 雑談用 を使う' })).toBeInTheDocument()
-  })
-
-  test('使用中のテンプレートを編集して保存すると、投稿の内容も切り替える', async () => {
     await ready()
-    fireEvent.click(screen.getByRole('button', { name: 'テンプレート 麻雀配信用 を編集' }))
-    expect(screen.getByText('保存すると、投稿の内容もこの内容に切り替えます')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '新しい文言' } })
+    fireEvent.click(screen.getByRole('button', { name: '一言 1 を編集' }))
+    fireEvent.change(screen.getByLabelText('一言 1 の文'), { target: { value: '書き換えた一言' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
-    expect(await screen.findByText(/^「麻雀配信用」を保存しました。/)).toBeInTheDocument()
-    // 名前なしの行は表示せず、麻雀配信用が使用中のまま
-    expect(screen.queryByText('名前なし')).not.toBeInTheDocument()
-    expect(screen.getByRole('list', { name: 'テンプレート 麻雀配信用 の文言' })).toHaveTextContent(
-      '新しい文言',
-    )
-    expect(screen.getByText('● 使用中')).toBeInTheDocument()
-  })
+    await screen.findByText('一言を保存しました')
+    expect(rows()[0]).toHaveTextContent('書き換えた一言')
 
-  test('名前を変えて保存すると、元の名前のテンプレートは消える', async () => {
-    await ready()
-    await addTemplate('雑談用', '雑談の文言')
-    fireEvent.click(screen.getByRole('button', { name: 'テンプレート 雑談用 を編集' }))
-    fireEvent.change(screen.getByLabelText('テンプレートの名前'), { target: { value: '雑談配信' } })
+    const second = __mock.botPhrases[1].text
+    fireEvent.click(screen.getByRole('button', { name: '一言 1 を編集' }))
+    fireEvent.change(screen.getByLabelText('一言 1 の文'), { target: { value: second } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
-    expect(await screen.findByText('「雑談配信」を保存しました')).toBeInTheDocument()
-    expect(screen.queryByText('雑談用')).not.toBeInTheDocument()
-  })
-
-  test('ほかのテンプレートと同じ名前には変えられない', async () => {
-    await ready()
-    await addTemplate('雑談用', '雑談の文言')
-    fireEvent.click(screen.getByRole('button', { name: 'テンプレート 雑談用 を編集' }))
-    fireEvent.change(screen.getByLabelText('テンプレートの名前'), {
-      target: { value: '麻雀配信用' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: '保存' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      '「麻雀配信用」という名前のテンプレートがすでにあります',
-    )
-  })
-
-  test('キャンセルすると入力欄を閉じ、テンプレートは変わらない', async () => {
-    await ready()
-    fireEvent.click(screen.getByRole('button', { name: 'テンプレート 麻雀配信用 を編集' }))
-    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: '捨てる文言' } })
+    expect(await screen.findByRole('alert')).toHaveTextContent('同じ一言がすでに登録されています')
+    expect(puts).toBe(1)
+    expect(__mock.botPhrases[0].text).toBe('書き換えた一言')
     fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
-    expect(screen.queryByLabelText('文言 1')).not.toBeInTheDocument()
-    expect(screen.queryByText('捨てる文言')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '一言 2 を削除' }))
+    expect(screen.getByText('もう一度押すと一言 2 を削除します')).toBeInTheDocument()
+    expect(rows()).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: '一言 2 を本当に削除' }))
+    await screen.findByText('一言を削除しました')
+    expect(rows()).toHaveLength(1)
   })
 
-  test('名前か文言が空なら保存できず、文言は 1〜5 件に限る', async () => {
-    await ready()
-    fireEvent.click(screen.getByRole('button', { name: 'テンプレートを追加' }))
-    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
-    expect(screen.getByText('名前を入力してください')).toBeInTheDocument()
-    expect(screen.getByText('空の文言は保存できません')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '文言 1 を削除' })).toBeDisabled()
-    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: '文言を追加' }))
-    expect(screen.getAllByLabelText(/^文言 \d+$/)).toHaveLength(5)
-    expect(screen.getByRole('button', { name: '文言を追加' })).toBeDisabled()
-  })
+  const rejectWith = (message: string) =>
+    HttpResponse.json({ error: 'invalid_argument', message, code: 'invalid_argument' }, { status: 400 })
 
-  test('無料枠で足りる配信の長さを、設定から計算して表示する', async () => {
-    // (10000 - 2000 - 1500) / (300 + 6 * 20) = 15.4
-    expect(streamHoursWithinQuota(2, 20)).toBe(15)
-    expect(streamHoursWithinQuota(5, 10)).toBe(7)
-    await ready()
-    fireEvent.click(screen.getByRole('button', { name: 'テンプレートを追加' }))
-    expect(
-      screen.getByText(
-        /1 時間に 3 件投稿します。YouTube の API の無料枠で、約 18 時間の配信まで足ります/,
-      ),
-    ).toBeInTheDocument()
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: '10' } })
-    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: '文言を追加' }))
-    expect(
-      screen.getByText(
-        /1 時間に 30 件投稿します。YouTube の API の無料枠で、約 7 時間の配信まで足ります/,
-      ),
-    ).toBeInTheDocument()
-    // 設定ごとの目安の表
-    expect(
-      screen.getByText('設定ごとの目安 (YouTube の API の無料枠で足りる配信の長さ)'),
-    ).toBeInTheDocument()
-    expect(screen.getAllByRole('row')).toHaveLength(9)
-  })
-
-  test('保存に失敗したら入力を残し、理由を表示する', async () => {
+  test('使い方の変更に backend が 400 を返したら理由を表示し、送るのは id と使い方だけにする', async () => {
+    const bodies: unknown[] = []
     server.use(
-      http.put('*/bot-settings/templates', () =>
-        HttpResponse.json(
-          {
-            error: 'invalid_argument',
-            message: 'テンプレートは 20 件までです',
-            code: 'invalid_argument',
-          },
-          { status: 400 },
-        ),
+      http.put('*/bot-settings/phrases', async ({ request }) => {
+        bodies.push(await request.json())
+        return rejectWith('テストの理由')
+      }),
+    )
+    await ready()
+    const id = __mock.botPhrases[0].id
+    fireEvent.change(screen.getByLabelText('一言 1 の使い方'), { target: { value: 'off' } })
+    expect(await screen.findByRole('alert')).toHaveTextContent('使い方を変えられませんでした: テストの理由')
+    expect(bodies).toEqual([{ id, usage: 'off' }])
+    expect((screen.getByLabelText('一言 1 の使い方') as HTMLSelectElement).value).toBe('always')
+  })
+
+  test('文の保存に backend が 400 を返したら、入力欄を開いたまま入力した文と理由を表示する', async () => {
+    server.use(http.put('*/bot-settings/phrases', () => rejectWith('テストの理由')))
+    await ready()
+    fireEvent.click(screen.getByRole('button', { name: '一言 1 を編集' }))
+    fireEvent.change(screen.getByLabelText('一言 1 の文'), { target: { value: '書きかけの一言' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('一言を保存できませんでした: テストの理由')
+    expect(screen.getByLabelText('一言 1 の文')).toHaveValue('書きかけの一言')
+  })
+
+  test('削除に 400 以外の失敗が返ったら、もう一度試すよう案内し、行を残す', async () => {
+    server.use(
+      http.post('*/bot-settings/phrases/delete', () =>
+        HttpResponse.json({ error: 'internal' }, { status: 500 }),
       ),
     )
     await ready()
-    fireEvent.click(screen.getByRole('button', { name: 'テンプレートを追加' }))
-    fireEvent.change(screen.getByLabelText('テンプレートの名前'), { target: { value: '超過' } })
-    fireEvent.change(screen.getByLabelText('文言 1'), { target: { value: 'a' } })
-    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    fireEvent.click(screen.getByRole('button', { name: '一言 2 を削除' }))
+    fireEvent.click(screen.getByRole('button', { name: '一言 2 を本当に削除' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'テンプレートを保存できませんでした: テンプレートは 20 件までです',
+      '一言を削除できませんでした。もう一度試してください',
     )
-    expect(screen.getByLabelText('文言 1')).toHaveValue('a')
+    expect(rows()).toHaveLength(2)
   })
 
-  test('切り替えに失敗したら理由を表示する', async () => {
-    server.use(
-      http.put('*/bot-settings/config', () =>
-        HttpResponse.json(
-          { error: 'invalid_argument', message: '文言が長すぎます', code: 'invalid_argument' },
-          { status: 400 },
-        ),
-      ),
-    )
+  test('空白だけの文では追加できず、30 件登録していれば追加できないと案内する', async () => {
     await ready()
-    await addTemplate('雑談用', '雑談の文言')
-    fireEvent.click(screen.getByRole('button', { name: 'テンプレート 雑談用 を使う' }))
-    const alerts = await screen.findAllByRole('alert')
-    expect(alerts).toHaveLength(1)
-    expect(alerts[0]).toHaveTextContent('「雑談用」に切り替えできませんでした: 文言が長すぎます')
+    fireEvent.change(screen.getByLabelText('新しい一言'), { target: { value: '   ' } })
+    expect(screen.getByRole('button', { name: '一言を追加' })).toBeDisabled()
+
+    __mock.botPhrases = Array.from({ length: 30 }, (_, i) => phrase(`x${i}`, 'off'))
+    cleanup()
+    await ready()
+    expect(screen.getByLabelText('新しい一言')).toBeDisabled()
+    expect(screen.getByRole('button', { name: '一言を追加' })).toBeDisabled()
+    expect(screen.getByText('一言は 30 件まで登録できます')).toBeInTheDocument()
   })
 
-  test('削除は 2 回押しで消す', async () => {
+  test('使う一言が 3 件なら、使わない一言を今回にも毎回にもできない。毎回の一言は今回にできない', async () => {
+    __mock.botPhrases = [phrase('a', 'always'), phrase('b', 'always'), phrase('c', 'once'), phrase('d', 'off')]
     await ready()
-    await addTemplate('雑談用', '雑談の文言')
-    const del = screen.getByRole('button', { name: 'テンプレート 雑談用 を削除' })
-    fireEvent.click(del)
-    expect(del).toHaveTextContent('本当に削除')
-    expect(del).toHaveAccessibleName('テンプレート 雑談用 を本当に削除')
-    expect(screen.getByRole('status')).toHaveTextContent('もう一度押すと「雑談用」を削除します')
-    fireEvent.click(del)
-    expect(await screen.findByText('「雑談用」を削除しました')).toBeInTheDocument()
+    expect(screen.getByText('使う一言 3 / 3 件')).toBeInTheDocument()
+    const option = (n: number, label: string) =>
+      within(screen.getByLabelText(`一言 ${n} の使い方`)).getByRole('option', { name: label })
+    expect(option(4, '今回')).toBeDisabled()
+    expect(option(4, '毎回')).toBeDisabled()
+    expect(option(4, '使わない')).toBeEnabled()
+    expect(option(3, '毎回')).toBeEnabled()
+    expect(option(1, '今回')).toBeDisabled()
+    expect(option(1, '使わない')).toBeEnabled()
+  })
+
+  test('使う一言が 0 件で配信中なら、オンにできない理由を表示する', async () => {
+    __mock.botLive = true
+    __mock.botPhrases = [phrase('a', 'off'), phrase('b', 'off')]
+    await ready()
+    expect(screen.getByRole('checkbox', { name: '定期投稿 bot' })).toBeDisabled()
     expect(
-      screen.queryByRole('list', { name: 'テンプレート 雑談用 の文言' }),
-    ).not.toBeInTheDocument()
+      screen.getByText('使う一言が 0 件なのでオンにできません。一言を「毎回」か「今回」にしてください'),
+    ).toBeInTheDocument()
+    // オフのときは、応答の投稿しない理由を重ねて表示しない
+    expect(screen.queryByText(/0 件なので投稿しません/)).not.toBeInTheDocument()
   })
 
-  test('テンプレートに無い内容で投稿中なら「名前なし」の行を表示し、名前を付けて登録できる', async () => {
-    server.use(
-      http.get('*/bot-settings', () =>
-        HttpResponse.json({
-          enabled: false,
-          live: false,
-          available: true,
-          intervalMinutes: 15,
-          messages: ['昔の文言'],
-          templates: [],
-        }),
-      ),
-    )
+  test('オンのまま使う一言を 0 件にすると投稿しない理由を表示し、毎回に戻すと消す', async () => {
+    __mock.botLive = true
+    __mock.botEnabled = true
     await ready()
-    expect(screen.getByText('名前なし')).toBeInTheDocument()
-    expect(screen.getByRole('list', { name: '投稿中の文言' })).toHaveTextContent('昔の文言')
-    fireEvent.click(screen.getByRole('button', { name: '投稿中の内容に名前を付けて登録' }))
-    expect(screen.getByLabelText('文言 1')).toHaveValue('昔の文言')
-    fireEvent.change(screen.getByLabelText('テンプレートの名前'), {
-      target: { value: '昔の配信用' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: '保存' }))
-    expect(await screen.findByText(/^「昔の配信用」を保存しました/)).toBeInTheDocument()
+    expect(screen.queryByText(/0 件なので投稿しません/)).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('一言 1 の使い方'), { target: { value: 'off' } })
+    await screen.findByText('一言を「使わない」にしました。この一言は投稿しません')
+    fireEvent.change(screen.getByLabelText('一言 2 の使い方'), { target: { value: 'off' } })
+    expect(await screen.findByText(/0 件なので投稿しません/)).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: '定期投稿 bot' })).toBeEnabled()
+
+    fireEvent.change(screen.getByLabelText('一言 1 の使い方'), { target: { value: 'always' } })
+    await screen.findByText(/一言を「毎回」にしました。次の投稿は \d\d:\d\d です/)
+    expect(screen.queryByText(/0 件なので投稿しません/)).not.toBeInTheDocument()
   })
 
-  test('古い backend の応答に templates が無くても表示できる', async () => {
-    server.use(
-      http.get('*/bot-settings', () =>
-        HttpResponse.json({
-          enabled: false,
-          live: false,
-          available: true,
-          intervalMinutes: 20,
-          messages: ['a'],
-        }),
-      ),
-    )
+  test('使う一言の間隔から、足りる配信の長さを表示する', async () => {
+    __mock.botPhrases = [phrase('a', 'always'), phrase('b', 'always'), phrase('c', 'once')]
     await ready()
-    expect(screen.getByText('名前なし')).toBeInTheDocument()
+    expect(screen.getByText(/1 時間に 9 件投稿します/)).toHaveTextContent('約 13 時間')
+
+    __mock.botPhrases = [phrase('a', 'always'), phrase('b', 'always', 60), phrase('c', 'once', 60)]
+    cleanup()
+    await ready()
+    expect(screen.getByText(/時間の配信まで足ります/)).toHaveTextContent('約 16 時間')
+
+    __mock.botPhrases = [phrase('a', 'off')]
+    cleanup()
+    await ready()
+    expect(screen.queryByText(/時間の配信まで足ります/)).not.toBeInTheDocument()
+  })
+
+  test('予約中に一言を今回にしてオンにすると、配信が始まった後の回から投稿すると表示する', async () => {
+    __mock.botReserved = true
+    __mock.botPhrases = [phrase('a', 'off'), phrase('b', 'off')]
+    await ready()
+    const box = screen.getByRole('checkbox', { name: '定期投稿 bot' })
+    expect(box).toBeDisabled()
+
+    fireEvent.change(screen.getByLabelText('一言 1 の使い方'), { target: { value: 'once' } })
+    await screen.findByText('一言を「今回」にしました。bot をオンにした後の回から投稿します')
+    expect(box).toBeEnabled()
+    fireEvent.click(box)
+    await waitFor(() => expect(box).toBeChecked())
+    expect(
+      screen.getByText(
+        '予約中です。配信が始まった後の回から、画面を開いていて名前読み上げの自動更新がオンの間に投稿します',
+      ),
+    ).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('一言 1 の間隔'), { target: { value: '60' } })
+    await screen.findByText('間隔を 60 分にしました。配信が始まった後の回から投稿します')
   })
 })

@@ -513,3 +513,46 @@ func TestPhrases_NotMigratedRecord(t *testing.T) {
 		}
 	})
 }
+
+func TestSyncOncePhrases(t *testing.T) {
+	live := func(v string) domain.LiveState { return domain.LiveState{Status: domain.StatusActive, VideoID: v} }
+	cases := []struct {
+		name      string
+		usage     port.PhraseUsage
+		onceVideo string
+		st        domain.LiveState
+		wantUsage port.PhraseUsage
+		wantVideo string
+		changed   bool
+	}{
+		{"今回の一言が無ければ紐付けを消す", port.PhraseUsageAlways, "v1", live("v1"), port.PhraseUsageAlways, "", true},
+		{"紐付けが無く配信中なら紐付ける", port.PhraseUsageOnce, "", live("v1"), port.PhraseUsageOnce, "v1", true},
+		{"紐付けが無く予約中なら変えない", port.PhraseUsageOnce, "", domain.LiveState{Status: domain.StatusReserved, VideoID: "v1"}, port.PhraseUsageOnce, "", false},
+		{"紐付けが無く待機中なら変えない", port.PhraseUsageOnce, "", domain.LiveState{Status: domain.StatusWaiting}, port.PhraseUsageOnce, "", false},
+		{"紐付けた配信の配信中なら変えない", port.PhraseUsageOnce, "v1", live("v1"), port.PhraseUsageOnce, "v1", false},
+		{"紐付けた配信が終わったら解除する", port.PhraseUsageOnce, "v1", domain.LiveState{Status: domain.StatusWaiting, VideoID: "v1"}, port.PhraseUsageOff, "", true},
+		{"別の配信が始まったら解除する", port.PhraseUsageOnce, "v1", live("v2"), port.PhraseUsageOff, "", true},
+		{"次の配信の予約で解除する", port.PhraseUsageOnce, "v1", domain.LiveState{Status: domain.StatusReserved, VideoID: "v2"}, port.PhraseUsageOff, "", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			changedAt := time.Date(2026, 12, 2, 10, 0, 0, 0, jst)
+			phrases := []port.BotPhrase{
+				{ID: "a", Text: "a", IntervalMinutes: 20, Usage: port.PhraseUsageAlways, ChangedAt: changedAt},
+				{ID: "b", Text: "b", IntervalMinutes: 20, Usage: c.usage, ChangedAt: changedAt},
+			}
+			in := port.BotSettings{PhrasesMigrated: true, Phrases: phrases, OnceVideoID: c.onceVideo}
+			out, changed := syncOncePhrases(in, c.st)
+			if changed != c.changed || out.OnceVideoID != c.wantVideo || out.Phrases[1].Usage != c.wantUsage {
+				t.Fatalf("changed=%v video=%q usage=%q, want %v %q %q", changed, out.OnceVideoID, out.Phrases[1].Usage, c.changed, c.wantVideo, c.wantUsage)
+			}
+			if out.Phrases[0].Usage != port.PhraseUsageAlways || !out.Phrases[1].ChangedAt.Equal(changedAt) {
+				t.Fatalf("毎回の一言か変えた時刻が変わった: %+v", out.Phrases)
+			}
+			// 保存先の記録と同じ配列を書き換えると、保存に失敗しても保存先の一言が変わる
+			if phrases[1].Usage != c.usage {
+				t.Fatal("渡した一覧を書き換えた")
+			}
+		})
+	}
+}

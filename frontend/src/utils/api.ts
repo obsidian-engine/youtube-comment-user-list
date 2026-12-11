@@ -284,17 +284,26 @@ export type BotSettings = {
   reserved?: boolean
   // bot アカウントが設定され、投稿できるか
   available: boolean
-  intervalMinutes: number
-  messages: string[]
-  // 名前を付けて登録した文言と間隔のセット (例: 麻雀配信用)。
-  // 画面と backend は別々に deploy されるので、古い backend の応答には無い
-  templates?: BotTemplate[]
+  // 登録した一言の一覧。並び順は登録した順で、同じ時刻の回ではこの順に投稿する
+  phrases: BotPhrase[]
+  // オンでも投稿しない理由 (使う一言が 0 件など)。投稿できる状態なら空。古い backend の応答には無い
+  noPostReason?: string
 }
 
-export type BotTemplate = {
-  name: string
-  messages: string[]
+// 一言の使い方。off は使わない、once は今の配信 (配信していないときは次に始まる配信) だけ使う、always は毎回使う
+export type PhraseUsage = 'off' | 'once' | 'always'
+
+export type BotPhrase = {
+  id: string
+  text: string
   intervalMinutes: number
+  usage: PhraseUsage
+}
+
+export type BotPhraseChange = {
+  text?: string
+  intervalMinutes?: number
+  usage?: PhraseUsage
 }
 
 export async function getBotSettings(signal?: AbortSignal): Promise<BotSettings> {
@@ -312,32 +321,31 @@ export async function putBotSettings(enabled: boolean): Promise<BotSettings> {
   return json<BotSettings>(res)
 }
 
-// 定期投稿の文言と間隔を保存する。オンオフは変わらない
-export async function putBotConfig(messages: string[], intervalMinutes: number): Promise<BotSettings> {
-  const res = await fetch(`${BASE}/bot-settings/config`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages, intervalMinutes }),
-  })
-  return json<BotSettings>(res)
-}
-
-// テンプレートを 1 件登録する。同じ名前があれば上書きする。オンオフと今の文言・間隔は変わらない
-export async function putBotTemplate(template: BotTemplate): Promise<BotSettings> {
-  const res = await fetch(`${BASE}/bot-settings/templates`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(template),
-  })
-  return json<BotSettings>(res)
-}
-
-// 名前が一致するテンプレートを削除する
-export async function deleteBotTemplate(name: string): Promise<BotSettings> {
-  const res = await fetch(`${BASE}/bot-settings/templates/delete`, {
+// 一言を 1 件登録する。間隔と使い方は backend が決める (20 分・使わない)
+export async function postBotPhrase(text: string): Promise<BotSettings> {
+  const res = await fetch(`${BASE}/bot-settings/phrases`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ text }),
+  })
+  return json<BotSettings>(res)
+}
+
+// 一言の文・間隔・使い方のうち、change に含めた項目だけを変える
+export async function putBotPhrase(id: string, change: BotPhraseChange): Promise<BotSettings> {
+  const res = await fetch(`${BASE}/bot-settings/phrases`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, ...change }),
+  })
+  return json<BotSettings>(res)
+}
+
+export async function deleteBotPhrase(id: string): Promise<BotSettings> {
+  const res = await fetch(`${BASE}/bot-settings/phrases/delete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id }),
   })
   return json<BotSettings>(res)
 }
