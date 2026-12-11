@@ -22,6 +22,29 @@ type BotSettings struct {
 	// nil は一度も登録も削除もしていない状態で、初期のテンプレートを使う。全部削除した状態は空の一覧で保存し、
 	// 初期のテンプレートを再び表示しないよう、omitempty を指定しない。
 	Templates []BotTemplate `json:"templates"`
+
+	// Phrases は 1 件ずつ登録した定期投稿の一言。PhrasesMigrated は古い項目 (Messages・Templates) を一言へ移した後かを表す。
+	// 一言を全部削除した記録と移行の前の記録を区別するため、一言の件数でなく PhrasesMigrated で判定する。
+	Phrases         []BotPhrase `json:"phrases,omitempty"`
+	PhrasesMigrated bool        `json:"phrasesMigrated,omitempty"`
+}
+
+// PhraseUsage は一言の使い方。保存した記録を読んで意味が分かるように文字列で保存する。
+type PhraseUsage string
+
+const (
+	PhraseUsageOff    PhraseUsage = "off"    // 使わない
+	PhraseUsageOnce   PhraseUsage = "once"   // 今回の配信だけ使う
+	PhraseUsageAlways PhraseUsage = "always" // 毎回使う
+)
+
+// BotPhrase は 1 件ずつ登録した定期投稿の一言。ChangedAt は使い方か間隔を変えた時刻で、文の変更では変えない。
+type BotPhrase struct {
+	ID              string      `json:"id"`
+	Text            string      `json:"text"`
+	IntervalMinutes int         `json:"intervalMinutes"`
+	Usage           PhraseUsage `json:"usage"`
+	ChangedAt       time.Time   `json:"changedAt"`
 }
 
 // BotTemplate は名前を付けて登録した定期投稿の文言と間隔。

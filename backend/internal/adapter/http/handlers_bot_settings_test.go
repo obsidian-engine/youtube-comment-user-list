@@ -83,26 +83,59 @@ func TestBotSettings_GetReturnsStoredValue(t *testing.T) {
 	}
 }
 
-func TestBotSettings_PutConfigSavesAndRejectsInvalid(t *testing.T) {
-	router, _ := newBotSettingsRouter(t, domain.LiveState{Status: domain.StatusWaiting})
-	put := func(body string) *httptest.ResponseRecorder {
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/bot-settings/config", bytes.NewReader([]byte(body))))
-		return rec
-	}
-	if rec := put(`{"messages":["a","b","c"],"intervalMinutes":10}`); rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	if rec := put(`{"messages":[],"intervalMinutes":10}`); rec.Code != http.StatusBadRequest {
-		t.Fatalf("0 件の status = %d", rec.Code)
-	}
-	get := httptest.NewRecorder()
-	router.ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/bot-settings", nil))
+func sendBotPhrase(router http.Handler, method, path, body string) (*httptest.ResponseRecorder, usecase.BotSettingsView) {
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(method, path, bytes.NewReader([]byte(body))))
 	var out usecase.BotSettingsView
-	if err := json.Unmarshal(get.Body.Bytes(), &out); err != nil {
-		t.Fatal(err)
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	return rec, out
+}
+
+func TestBotSettings_PhraseEndpoints(t *testing.T) {
+	router, _ := newBotSettingsRouter(t, domain.LiveState{Status: domain.StatusWaiting})
+	rec, out := sendBotPhrase(router, http.MethodPost, "/bot-settings/phrases", `{"text":"新しい一言"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("登録の status = %d, body = %s", rec.Code, rec.Body.String())
 	}
-	if out.IntervalMinutes != 10 || len(out.Messages) != 3 {
-		t.Errorf("GET = %+v", out)
+	added := out.Phrases[len(out.Phrases)-1]
+	if added.Text != "新しい一言" || added.Usage != port.PhraseUsageOff {
+		t.Fatalf("登録した一言 = %+v", added)
+	}
+	if rec, _ := sendBotPhrase(router, http.MethodPost, "/bot-settings/phrases", `{"text":" "}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("空の一言の status = %d", rec.Code)
+	}
+
+	rec, out = sendBotPhrase(router, http.MethodPut, "/bot-settings/phrases", `{"id":"`+added.ID+`","intervalMinutes":90,"usage":"once"}`)
+	if rec.Code != http.StatusOK || out.Phrases[len(out.Phrases)-1].IntervalMinutes != 90 || out.Phrases[len(out.Phrases)-1].Usage != port.PhraseUsageOnce {
+		t.Fatalf("変更の status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if rec, _ := sendBotPhrase(router, http.MethodPut, "/bot-settings/phrases", `{"id":"`+added.ID+`"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("変える項目が無い変更の status = %d", rec.Code)
+	}
+	if rec, _ := sendBotPhrase(router, http.MethodPut, "/bot-settings/phrases", `{"id":"`+added.ID+`","intervalMinutes":25}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("一覧に無い間隔の status = %d", rec.Code)
+	}
+
+	before := len(out.Phrases)
+	rec, out = sendBotPhrase(router, http.MethodPost, "/bot-settings/phrases/delete", `{"id":"`+added.ID+`"}`)
+	if rec.Code != http.StatusOK || len(out.Phrases) != before-1 {
+		t.Fatalf("削除の status = %d, 一言 = %+v", rec.Code, out.Phrases)
+	}
+	if rec, _ := sendBotPhrase(router, http.MethodPost, "/bot-settings/phrases/delete", `{}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("id の無い削除の status = %d", rec.Code)
+	}
+}
+
+func TestBotSettings_RemovedEndpoints(t *testing.T) {
+	router, _ := newBotSettingsRouter(t, domain.LiveState{Status: domain.StatusWaiting})
+	for _, c := range []struct{ method, path string }{
+		{http.MethodPut, "/bot-settings/config"},
+		{http.MethodPut, "/bot-settings/templates"},
+		{http.MethodPost, "/bot-settings/templates/delete"},
+	} {
+		rec, _ := sendBotPhrase(router, c.method, c.path, `{}`)
+		if rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s %s の status = %d, want 404 か 405", c.method, c.path, rec.Code)
+		}
 	}
 }
