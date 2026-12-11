@@ -174,7 +174,7 @@ func (u *BotSettingsUsecase) changePhrases(ctx context.Context, change func([]po
 			return port.BotSettings{}, err
 		}
 		cur.Phrases = p
-		// 書き換えの前の反映だけでは、書き換えで今回にした一言が今の配信に紐付かないので、書き換えた後にも反映する。
+		// 書き換えで今回にした一言は、書き換えの前の判定では今の配信に紐付かないので、書き換えた後にも今回の一言の紐付けと解除を判定し直す。
 		cur, _ = syncOncePhrases(cur, st)
 		return cur, nil
 	})
