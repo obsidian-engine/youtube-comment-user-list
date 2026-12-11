@@ -1,18 +1,10 @@
 import { useState } from 'react'
 import { useBotSettings } from '../hooks/useBotSettings'
-import type { BotTemplate } from '../utils/api'
+import type { BotPhrase, BotSettings, PhraseUsage } from '../utils/api'
 import { LoadingButton } from './LoadingButton'
 import { SELECT_CLASS } from '../utils/styles'
 
-// 投稿する分を intervalMinutes から組み立てる (例: 20 なら「毎時 00 分・20 分・40 分」)
-export function formatPostTimes(intervalMinutes: number): string {
-  if (intervalMinutes <= 0) return ''
-  const minutes: string[] = []
-  for (let m = 0; m < 60; m += intervalMinutes) minutes.push(`${String(m).padStart(2, '0')} 分`)
-  return `毎時 ${minutes.join('・')} (日本時間)`
-}
-
-// 直後の投稿の時刻 (日本時間の HH:MM)。投稿は毎時 0 分から interval 分ごとで、切り替えた後の最初の回から新しい内容になる
+// 直後の投稿の時刻 (日本時間の HH:MM)。回は日本時間の 0 時から間隔ごとに区切り、変えた後の最初の区切りから新しい内容で投稿する
 export function nextPostTime(intervalMinutes: number, now: Date): string {
   const jst = new Date(now.getTime() + 9 * 60 * 60 * 1000)
   const minutes = jst.getUTCHours() * 60 + jst.getUTCMinutes()
@@ -21,13 +13,15 @@ export function nextPostTime(intervalMinutes: number, now: Date): string {
   return `${String(h).padStart(2, '0')}:${String(next % 60).padStart(2, '0')}`
 }
 
-export function postsPerHour(messageCount: number, intervalMinutes: number): number {
-  return (messageCount * 60) / intervalMinutes
+// 使う一言ごとの「60 ÷ 間隔」の合計
+export function postsPerHour(intervals: number[]): number {
+  return intervals.reduce((sum, m) => sum + 60 / m, 0)
 }
 
-const INTERVALS = [10, 15, 20, 30, 60]
-const MAX_MESSAGES = 5
-const MAX_MESSAGE_LENGTH = 200
+const INTERVALS = [20, 30, 60, 90, 120]
+const MAX_PHRASES = 30
+const MAX_ACTIVE_PHRASES = 3
+const MAX_PHRASE_LENGTH = 200
 // YouTube の API の 1 日の無料枠と消費量 (公式の determine_quota_cost の表の値)。
 // 投稿 1 件で 20、コメントの取得は最短 60 秒ごとに 5 なので、配信中は 1 時間に 300 を消費する
 const DAILY_QUOTA = 10000
@@ -35,40 +29,25 @@ const POST_COST = 20
 const LIST_COST_PER_HOUR = 300
 // 翻訳 bot の投稿 (1 日 100 件が上限) の分と、予備として残す分
 const RESERVED_QUOTA = 100 * POST_COST + 1500
-// 収まる配信の長さがこの時間より短い設定では、注意を表示する
+// 足りる配信の長さがこの時間より短い設定では、注意を表示する
 const QUOTA_WARNING_HOURS = 10
-const QUOTA_EXAMPLES: [number, number][] = [
-  [2, 30],
-  [2, 20],
-  [2, 15],
-  [3, 20],
-  [2, 10],
-  [3, 10],
-  [5, 15],
-  [5, 10],
-]
 
 // 翻訳 bot の分と予備を残したうえで、1 日の無料枠で足りる配信の長さ (時間、小数点以下は切り捨て)
-export function streamHoursWithinQuota(messageCount: number, intervalMinutes: number): number {
-  const perHour = LIST_COST_PER_HOUR + postsPerHour(messageCount, intervalMinutes) * POST_COST
+export function streamHoursWithinQuota(intervals: number[]): number {
+  const perHour = LIST_COST_PER_HOUR + postsPerHour(intervals) * POST_COST
   return Math.floor((DAILY_QUOTA - RESERVED_QUOTA) / perHour)
 }
-const MAX_TEMPLATES = 20
-const MAX_TEMPLATE_NAME_LENGTH = 30
-const DEFAULT_INTERVAL = 20
 
-// 配信中は短い時間で画面を確かめるので、見出しと名前・操作の結果と注意・補足の順に文字の強さを分ける
+const USAGES: PhraseUsage[] = ['off', 'once', 'always']
+const USAGE_LABELS: Record<PhraseUsage, string> = { off: '使わない', once: '今回', always: '毎回' }
+const DUPLICATE_REASON = '同じ一言がすでに登録されています'
+
+// 配信中は短い時間で画面を確かめるので、見出し・操作の結果と注意・補足の順に文字の強さを分ける
 const titleStyle: React.CSSProperties = {
   fontSize: '15px',
   fontWeight: 600,
   color: 'var(--c-ink)',
   marginBottom: '10px',
-}
-const subTitleStyle: React.CSSProperties = {
-  fontSize: '13px',
-  fontWeight: 600,
-  color: 'var(--c-ink)',
-  marginBottom: '6px',
 }
 const noteStyle: React.CSSProperties = {
   marginTop: '8px',
@@ -94,7 +73,7 @@ const errorStyle: React.CSSProperties = {
   color: 'var(--c-error)',
 }
 
-// 「使う」「保存」以外の操作は、黒塗りのボタンより弱く見せる
+// 「保存」以外の操作は、黒塗りのボタンより弱く見せる
 const subtleButtonStyle: React.CSSProperties = {
   border: '1px solid var(--c-line-strong)',
   color: 'var(--c-ink-dim)',
@@ -106,6 +85,30 @@ const dangerButtonStyle: React.CSSProperties = {
 
 const withReason = (message: string, reason: string) =>
   reason ? `${message}: ${reason}` : `${message}。もう一度試してください`
+
+// 前後の空白を除いて、ほかの一言と同じ文か。backend と同じ比べ方にする
+function isDuplicate(phrases: BotPhrase[], text: string, selfId: string | null): boolean {
+  return phrases.some((p) => p.id !== selfId && p.text.trim() === text)
+}
+
+// 使う一言が上限の件数なら、使わない一言を今回にも毎回にもできない。
+// 毎回の一言は今回に指定できない仕様なので、選択肢を無効にする
+function isUsageDisabled(phrase: BotPhrase, usage: PhraseUsage, activeCount: number): boolean {
+  if (usage === 'off' || usage === phrase.usage) return false
+  if (phrase.usage === 'off') return activeCount >= MAX_ACTIVE_PHRASES
+  return phrase.usage === 'always' && usage === 'once'
+}
+
+// 変えた後の一言がいつ投稿されるかの案内。投稿の処理は、変えた時刻の後の区切りから変えた一言を使う
+function whenPosted(settings: BotSettings, usage: PhraseUsage, intervalMinutes: number): string {
+  if (usage === 'off') return 'この一言は投稿しません'
+  if (!settings.enabled) return 'bot をオンにした後の回から投稿します'
+  if (settings.live) return `次の投稿は ${nextPostTime(intervalMinutes, new Date())} です`
+  return '配信が始まった後の回から投稿します'
+}
+
+// 小数の投稿件数 (90 分の一言は 1 時間に 0.67 件) を、小数点以下 1 桁で表示する
+const formatCount = (n: number) => String(Math.round(n * 10) / 10)
 
 // 投票タブなどと同じ、英字のラベル付きの枠 (例: 投票タブの TALLY)
 function Card({
@@ -131,137 +134,34 @@ function Card({
   )
 }
 
-function sameContent(t: BotTemplate, messages: string[], intervalMinutes: number): boolean {
-  return (
-    t.intervalMinutes === intervalMinutes &&
-    t.messages.length === messages.length &&
-    t.messages.every((m, i) => m === messages[i])
-  )
-}
-
-// 編集中の行。originalName はテンプレートの元の名前で、新しく追加する行と名前の無い投稿中の行では null
-type Draft = {
-  key: string
-  originalName: string | null
-  name: string
-  messages: string[]
-  intervalMinutes: number
-  // 投稿中の内容の行か。保存すると、投稿の内容も同じ内容に切り替える
-  inUse: boolean
-}
-
-const NEW_KEY = '__new__'
-const LIVE_KEY = '__live__'
-
 type EditorProps = {
-  draft: Draft
+  index: number
+  initial: string
   busy: boolean
   error: string | null
-  onSave: (d: Draft) => void
+  onSave: (text: string) => void
   onCancel: () => void
 }
 
-// 1 行の中で開く入力欄。名前・間隔・文言をまとめて保存する
-function TemplateEditor({ draft, busy, error, onSave, onCancel }: EditorProps) {
-  const [name, setName] = useState(draft.name)
-  const [messages, setMessages] = useState(draft.messages)
-  const [interval, setInterval] = useState(draft.intervalMinutes)
-
-  const filled = messages.every((m) => m.trim() !== '')
-  const named = name.trim() !== ''
-  const hours = streamHoursWithinQuota(messages.length, interval)
-
+// 1 行の中で開く文の入力欄
+function PhraseEditor({ index, initial, busy, error, onSave, onCancel }: EditorProps) {
+  const [text, setText] = useState(initial)
+  const trimmed = text.trim()
   return (
-    <div style={{ display: 'grid', gap: '12px' }}>
-      <label style={{ fontSize: '13px', color: 'var(--c-ink)' }}>
-        <span style={subTitleStyle}>名前</span>{' '}
-        <input
-          type="text"
-          className="input-rule"
-          aria-label="テンプレートの名前"
-          placeholder="例: 雑談配信用"
-          value={name}
-          maxLength={MAX_TEMPLATE_NAME_LENGTH}
-          onChange={(e) => setName(e.target.value)}
-          style={{ width: '60%' }}
-        />
-      </label>
-
-      <div>
-        <label style={{ fontSize: '13px', color: 'var(--c-ink)' }}>
-          <span style={subTitleStyle}>間隔</span>{' '}
-          <select
-            className={SELECT_CLASS}
-            value={interval}
-            onChange={(e) => setInterval(Number(e.target.value))}
-          >
-            {INTERVALS.map((m) => (
-              <option key={m} value={m}>
-                {m} 分
-              </option>
-            ))}
-          </select>
-        </label>
-        <p style={{ marginTop: '6px', fontSize: '13px', color: 'var(--c-ink)' }}>
-          {formatPostTimes(interval)}
-        </p>
-      </div>
-
-      <div>
-        <h4 style={subTitleStyle}>文言</h4>
-        <ol style={{ paddingLeft: '20px', fontSize: '13px', display: 'grid', gap: '6px' }}>
-          {messages.map((m, i) => (
-            <li key={i}>
-              <input
-                type="text"
-                className="input-rule"
-                aria-label={`文言 ${i + 1}`}
-                value={m}
-                maxLength={MAX_MESSAGE_LENGTH}
-                onChange={(e) =>
-                  setMessages(messages.map((d, j) => (j === i ? e.target.value : d)))
-                }
-                style={{ width: 'calc(100% - 88px)' }}
-              />{' '}
-              <LoadingButton
-                variant="outline"
-                size="sm"
-                ariaLabel={`文言 ${i + 1} を削除`}
-                disabled={messages.length <= 1}
-                style={subtleButtonStyle}
-                onClick={() => setMessages(messages.filter((_, j) => j !== i))}
-              >
-                削除
-              </LoadingButton>
-            </li>
-          ))}
-        </ol>
-        <div style={{ marginTop: '8px' }}>
-          <LoadingButton
-            variant="outline"
-            size="sm"
-            ariaLabel="文言を追加"
-            disabled={messages.length >= MAX_MESSAGES}
-            style={subtleButtonStyle}
-            onClick={() => setMessages([...messages, ''])}
-          >
-            文言を追加
-          </LoadingButton>
-        </div>
-      </div>
-
-      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+    <div style={{ display: 'grid', gap: '8px' }}>
+      <input
+        type="text"
+        className="input-rule"
+        aria-label={`一言 ${index} の文`}
+        value={text}
+        maxLength={MAX_PHRASE_LENGTH}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
         <LoadingButton
           ariaLabel="保存"
-          disabled={!filled || !named || busy}
-          onClick={() =>
-            onSave({
-              ...draft,
-              name: name.trim(),
-              messages: messages.map((m) => m.trim()),
-              intervalMinutes: interval,
-            })
-          }
+          disabled={trimmed === '' || busy}
+          onClick={() => onSave(trimmed)}
         >
           保存
         </LoadingButton>
@@ -274,18 +174,7 @@ function TemplateEditor({ draft, busy, error, onSave, onCancel }: EditorProps) {
         >
           キャンセル
         </LoadingButton>
-        {draft.inUse && (
-          <span style={{ fontSize: '12px', color: 'var(--c-ink-dim)' }}>
-            保存すると、投稿の内容もこの内容に切り替えます
-          </span>
-        )}
       </div>
-      {!named && <p style={{ ...warnStyle, marginTop: 0 }}>名前を入力してください</p>}
-      {!filled && <p style={{ ...warnStyle, marginTop: 0 }}>空の文言は保存できません</p>}
-      <p style={{ ...(hours < QUOTA_WARNING_HOURS ? warnStyle : noteStyle), marginTop: 0 }}>
-        1 時間に {postsPerHour(messages.length, interval)} 件投稿します。YouTube の API
-        の無料枠で、約 {hours} 時間の配信まで足ります (翻訳 bot の分を残した目安)
-      </p>
       {error && (
         <p role="alert" style={{ ...errorStyle, marginTop: 0 }}>
           {error}
@@ -301,16 +190,18 @@ type Props = {
 }
 
 export function BotSettingsTab({ status, videoId }: Props) {
-  const { settings, error, toggle, applyTemplate, putTemplate, deleteTemplate } = useBotSettings(
+  const { settings, error, toggle, addPhrase, updatePhrase, deletePhrase } = useBotSettings(
     `${status ?? ''}|${videoId ?? ''}`,
   )
-  // 一度に開く入力欄は 1 行だけ。開いている間は、ほかの行の操作を無効にして書きかけが消えないようにする
-  const [editing, setEditing] = useState<Draft | null>(null)
+  // 一度に開く入力欄は 1 行だけ。開いている間は、ほかの操作を無効にして書きかけが消えないようにする
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [editError, setEditError] = useState<string | null>(null)
+  const [newText, setNewText] = useState('')
+  const [addError, setAddError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
-  // 通信中は全部のボタンを無効にし、続けて押した操作の応答の順序が入れ替わらないようにする
+  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null)
+  // 通信中は一言の操作と追加を全部無効にし、続けて押した操作の応答の順序が入れ替わらないようにする
   const [busy, setBusy] = useState(false)
 
   if (!settings) {
@@ -327,100 +218,96 @@ export function BotSettingsTab({ status, videoId }: Props) {
     )
   }
 
-  const templates = settings.templates ?? []
-  const liveMatches = templates.some((t) =>
-    sameContent(t, settings.messages, settings.intervalMinutes),
-  )
-  // 投稿が実際に動くときだけ、次の投稿時刻を案内する
-  const posting = settings.enabled && settings.live
-  const locked = busy || editing !== null
+  const phrases = settings.phrases
+  const activeIntervals = phrases.filter((p) => p.usage !== 'off').map((p) => p.intervalMinutes)
+  const activeCount = activeIntervals.length
+  const locked = busy || editingId !== null
+  const full = phrases.length >= MAX_PHRASES
 
-  // オンのときは、配信が終わっていてもオフにできるようにする
+  // オンのときは、配信が終わっていても、使う一言が 0 件でもオフにできるようにする
   const canTurnOn = settings.live || settings.reserved === true
-  const disabled = !settings.enabled && (!canTurnOn || !settings.available)
+  const disabled = !settings.enabled && (!canTurnOn || !settings.available || activeCount === 0)
   // 使えない理由があるときは理由だけを表示し、使えるときだけ投稿の条件を表示する
   const reason = !settings.available
     ? 'bot アカウントが設定されていないので使えません'
     : !canTurnOn && !settings.enabled
       ? '配信中か、名前読み上げで配信を予約している間だけオンにできます'
-      : null
+      : !settings.enabled && activeCount === 0
+        ? '使う一言が 0 件なのでオンにできません。一言を「毎回」か「今回」にしてください'
+        : null
+  const hours = activeCount > 0 ? streamHoursWithinQuota(activeIntervals) : null
 
   const clearMessages = () => {
     setNotice(null)
     setActionError(null)
-    setConfirmDelete(null)
+    setConfirmingDeleteId(null)
+    setAddError(null)
   }
 
-  const startEdit = (d: Draft) => {
-    clearMessages()
-    setEditError(null)
-    setEditing(d)
-  }
-
-  const whenPosted = (intervalMinutes: number) =>
-    posting
-      ? `次の投稿は ${nextPostTime(intervalMinutes, new Date())} です`
-      : 'bot をオンにした後の回から、この内容で投稿します'
-
-  const apply = async (t: BotTemplate) => {
+  const run = async (call: () => Promise<string | null>) => {
     clearMessages()
     setBusy(true)
-    const r = await applyTemplate(t)
+    const r = await call()
     setBusy(false)
-    if (r === null) setNotice(`「${t.name}」に切り替えました。${whenPosted(t.intervalMinutes)}`)
-    else setActionError(withReason(`「${t.name}」に切り替えできませんでした`, r))
+    return r
   }
 
-  const remove = async (t: BotTemplate) => {
-    if (confirmDelete !== t.name) {
-      setNotice(null)
-      setActionError(null)
-      setConfirmDelete(t.name)
-      return
-    }
-    clearMessages()
-    setBusy(true)
-    const r = await deleteTemplate(t.name)
-    setBusy(false)
-    if (r === null) setNotice(`「${t.name}」を削除しました`)
-    else setActionError(withReason(`「${t.name}」を削除できませんでした`, r))
-  }
-
-  // テンプレートを保存する。名前を変えたら元の名前を削除し、投稿中の行なら投稿の内容も切り替える
-  const save = async (d: Draft) => {
-    if (templates.some((t) => t.name === d.name && t.name !== d.originalName)) {
-      setEditError(`「${d.name}」という名前のテンプレートがすでにあります`)
-      return
-    }
-    const entry = { name: d.name, messages: d.messages, intervalMinutes: d.intervalMinutes }
-    setEditError(null)
-    setBusy(true)
-    const fail = (message: string, r: string) => {
-      setBusy(false)
-      setEditError(withReason(message, r))
-    }
-    let r = await putTemplate(entry)
-    if (r !== null) return fail('テンプレートを保存できませんでした', r)
-    if (d.originalName !== null && d.originalName !== d.name) {
-      r = await deleteTemplate(d.originalName)
-      if (r !== null)
-        return fail(
-          `「${d.name}」は保存しましたが、元の「${d.originalName}」を削除できませんでした`,
-          r,
-        )
-    }
-    if (d.inUse) {
-      r = await applyTemplate(entry)
-      if (r !== null)
-        return fail(`「${d.name}」は保存しましたが、投稿の内容を切り替えできませんでした`, r)
-    }
-    setBusy(false)
-    setEditing(null)
+  const changeUsage = async (p: BotPhrase, usage: PhraseUsage) => {
+    const r = await run(() => updatePhrase(p.id, { usage }))
+    if (r !== null) return setActionError(withReason('使い方を変えられませんでした', r))
     setNotice(
-      d.inUse
-        ? `「${d.name}」を保存しました。${whenPosted(d.intervalMinutes)}`
-        : `「${d.name}」を保存しました`,
+      `一言を「${USAGE_LABELS[usage]}」にしました。${whenPosted(settings, usage, p.intervalMinutes)}`,
     )
+  }
+
+  const changeInterval = async (p: BotPhrase, intervalMinutes: number) => {
+    const r = await run(() => updatePhrase(p.id, { intervalMinutes }))
+    if (r !== null) return setActionError(withReason('間隔を変えられませんでした', r))
+    setNotice(
+      `間隔を ${intervalMinutes} 分にしました。${whenPosted(settings, p.usage, intervalMinutes)}`,
+    )
+  }
+
+  const add = async () => {
+    const text = newText.trim()
+    if (isDuplicate(phrases, text, null)) {
+      clearMessages()
+      setAddError(DUPLICATE_REASON)
+      return
+    }
+    const r = await run(() => addPhrase(text))
+    if (r !== null) return setAddError(withReason('一言を登録できませんでした', r))
+    setNewText('')
+    setNotice('一言を登録しました。投稿に使うときは「毎回」か「今回」にしてください')
+  }
+
+  const save = async (p: BotPhrase, text: string) => {
+    if (isDuplicate(phrases, text, p.id)) {
+      setEditError(DUPLICATE_REASON)
+      return
+    }
+    setEditError(null)
+    const r = await run(() => updatePhrase(p.id, { text }))
+    if (r !== null) return setEditError(withReason('一言を保存できませんでした', r))
+    setEditingId(null)
+    setNotice('一言を保存しました')
+  }
+
+  const remove = async (p: BotPhrase) => {
+    if (confirmingDeleteId !== p.id) {
+      clearMessages()
+      setConfirmingDeleteId(p.id)
+      return
+    }
+    const r = await run(() => deletePhrase(p.id))
+    if (r === null) setNotice('一言を削除しました')
+    else setActionError(withReason('一言を削除できませんでした', r))
+  }
+
+  const startEdit = (p: BotPhrase) => {
+    clearMessages()
+    setEditError(null)
+    setEditingId(p.id)
   }
 
   const rowStyle = (inUse: boolean, first: boolean): React.CSSProperties => ({
@@ -430,59 +317,7 @@ export function BotSettingsTab({ status, videoId }: Props) {
     background: inUse ? 'var(--c-bg-3)' : 'transparent',
   })
 
-  const summary = (
-    name: string,
-    t: { messages: string[]; intervalMinutes: number },
-    inUse: boolean,
-    listLabel: string,
-  ) => (
-    <div style={{ flex: 1, minWidth: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
-        <span style={{ fontSize: '15px', fontWeight: 700, color: 'var(--c-ink)' }}>{name}</span>
-        <span style={{ fontSize: '12px', color: 'var(--c-ink-dim)' }}>
-          {t.intervalMinutes} 分ごと
-        </span>
-        {inUse && (
-          <span
-            style={{
-              fontFamily: 'var(--f-mono)',
-              fontSize: '11px',
-              fontWeight: 700,
-              letterSpacing: '0.08em',
-              color: 'var(--c-accent-2)',
-            }}
-          >
-            ● 使用中
-          </span>
-        )}
-      </div>
-      <ol
-        aria-label={listLabel}
-        style={{
-          margin: '4px 0 0',
-          paddingLeft: '20px',
-          fontSize: '12px',
-          color: 'var(--c-ink-dim)',
-          overflowWrap: 'anywhere',
-        }}
-      >
-        {t.messages.map((m, i) => (
-          <li key={i}>{m}</li>
-        ))}
-      </ol>
-    </div>
-  )
-
-  const editor = (d: Draft) => (
-    <TemplateEditor
-      key={d.key}
-      draft={d}
-      busy={busy}
-      error={editError}
-      onSave={(next) => void save(next)}
-      onCancel={() => setEditing(null)}
-    />
-  )
+  const confirmIndex = phrases.findIndex((p) => p.id === confirmingDeleteId) + 1
 
   return (
     <div className="space-y-4">
@@ -516,6 +351,10 @@ export function BotSettingsTab({ status, videoId }: Props) {
               : '画面を開いていて、名前読み上げの自動更新がオンの間に投稿します'}
           </p>
         )}
+        {/* 投稿しない理由は、オフのときの押せない理由と重ならないよう、オンのときだけ表示する。空文字は理由が無いときと同じに扱う */}
+        {settings.enabled && settings.noPostReason && (
+          <p style={warnStyle}>{settings.noPostReason}</p>
+        )}
         {error && (
           <p role="alert" style={errorStyle}>
             {error}
@@ -523,178 +362,145 @@ export function BotSettingsTab({ status, videoId }: Props) {
         )}
       </Card>
 
-      {/* 投稿の内容は「使用中」のテンプレート。テンプレートの編集はその行の中で行う */}
-      <Card label="TEMPLATES" title="投稿するテンプレート">
-        <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-          {!liveMatches && (
-            <li style={rowStyle(true, true)}>
-              {editing?.key === LIVE_KEY ? (
-                editor(editing)
-              ) : (
-                <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                  {summary('名前なし', settings, true, '投稿中の文言')}
-                  <LoadingButton
-                    variant="outline"
-                    ariaLabel="投稿中の内容に名前を付けて登録"
-                    disabled={locked || templates.length >= MAX_TEMPLATES}
-                    style={subtleButtonStyle}
-                    onClick={() =>
-                      startEdit({
-                        key: LIVE_KEY,
-                        originalName: null,
-                        name: '',
-                        messages: settings.messages,
-                        intervalMinutes: settings.intervalMinutes,
-                        inUse: true,
-                      })
-                    }
-                  >
-                    名前を付けて登録
-                  </LoadingButton>
-                </div>
-              )}
-            </li>
-          )}
-          {templates.map((t, idx) => {
-            const inUse = sameContent(t, settings.messages, settings.intervalMinutes)
+      {/* 使い方と間隔は、選択した時点で保存する */}
+      <Card label="PHRASES" title="投稿する一言">
+        <p style={{ ...noteStyle, marginTop: 0, fontWeight: 600, color: 'var(--c-ink)' }}>
+          使う一言 {activeCount} / {MAX_ACTIVE_PHRASES} 件
+        </p>
+        {hours !== null && (
+          <p style={{ ...(hours < QUOTA_WARNING_HOURS ? warnStyle : noteStyle), marginTop: '4px' }}>
+            1 時間に {formatCount(postsPerHour(activeIntervals))} 件投稿します。YouTube の API
+            の無料枠で、約 {hours} 時間の配信まで足ります (翻訳 bot の分を残した目安)
+          </p>
+        )}
+
+        <ul aria-label="登録した一言" style={{ listStyle: 'none', padding: 0, margin: '12px 0 0' }}>
+          {phrases.map((p, idx) => {
+            const n = idx + 1
+            const confirming = confirmingDeleteId === p.id
             return (
-              <li key={t.name} style={rowStyle(inUse, liveMatches && idx === 0)}>
-                {editing?.key === t.name ? (
-                  editor(editing)
+              <li key={p.id} style={rowStyle(p.usage !== 'off', idx === 0)}>
+                {editingId === p.id ? (
+                  <PhraseEditor
+                    index={n}
+                    initial={p.text}
+                    busy={busy}
+                    error={editError}
+                    onSave={(text) => void save(p, text)}
+                    onCancel={() => setEditingId(null)}
+                  />
                 ) : (
-                  <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                    {summary(t.name, t, inUse, `テンプレート ${t.name} の文言`)}
-                    {!inUse && (
-                      <LoadingButton
-                        ariaLabel={`テンプレート ${t.name} を使う`}
-                        disabled={locked}
-                        onClick={() => apply(t)}
-                      >
-                        使う
-                      </LoadingButton>
-                    )}
+                  <div
+                    style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}
+                  >
+                    <span
+                      style={{
+                        flex: '1 1 240px',
+                        minWidth: 0,
+                        fontSize: '13px',
+                        color: 'var(--c-ink)',
+                        overflowWrap: 'anywhere',
+                      }}
+                    >
+                      {p.text}
+                    </span>
+                    <select
+                      className={SELECT_CLASS}
+                      aria-label={`一言 ${n} の使い方`}
+                      value={p.usage}
+                      disabled={locked}
+                      onChange={(e) => {
+                        const usage = USAGES.find((u) => u === e.target.value)
+                        if (usage) void changeUsage(p, usage)
+                      }}
+                    >
+                      {USAGES.map((u) => (
+                        <option key={u} value={u} disabled={isUsageDisabled(p, u, activeCount)}>
+                          {USAGE_LABELS[u]}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className={SELECT_CLASS}
+                      aria-label={`一言 ${n} の間隔`}
+                      value={p.intervalMinutes}
+                      disabled={locked}
+                      onChange={(e) => void changeInterval(p, Number(e.target.value))}
+                    >
+                      {INTERVALS.map((m) => (
+                        <option key={m} value={m}>
+                          {m} 分ごと
+                        </option>
+                      ))}
+                    </select>
                     <LoadingButton
                       variant="outline"
                       size="sm"
-                      ariaLabel={`テンプレート ${t.name} を編集`}
+                      ariaLabel={`一言 ${n} を編集`}
                       disabled={locked}
                       style={subtleButtonStyle}
-                      onClick={() =>
-                        startEdit({
-                          key: t.name,
-                          originalName: t.name,
-                          name: t.name,
-                          messages: t.messages,
-                          intervalMinutes: t.intervalMinutes,
-                          inUse,
-                        })
-                      }
+                      onClick={() => startEdit(p)}
                     >
                       編集
                     </LoadingButton>
                     <LoadingButton
                       variant="outline"
                       size="sm"
-                      ariaLabel={
-                        confirmDelete === t.name
-                          ? `テンプレート ${t.name} を本当に削除`
-                          : `テンプレート ${t.name} を削除`
-                      }
+                      ariaLabel={confirming ? `一言 ${n} を本当に削除` : `一言 ${n} を削除`}
                       disabled={locked}
-                      style={confirmDelete === t.name ? dangerButtonStyle : subtleButtonStyle}
-                      onClick={() => remove(t)}
+                      style={confirming ? dangerButtonStyle : subtleButtonStyle}
+                      onClick={() => remove(p)}
                     >
-                      {confirmDelete === t.name ? '本当に削除' : '削除'}
+                      {confirming ? '本当に削除' : '削除'}
                     </LoadingButton>
                   </div>
                 )}
               </li>
             )
           })}
-          {editing?.key === NEW_KEY && <li style={rowStyle(false, false)}>{editor(editing)}</li>}
         </ul>
 
-        {editing?.key !== NEW_KEY && (
-          <div style={{ marginTop: '12px' }}>
-            <LoadingButton
-              variant="outline"
-              ariaLabel="テンプレートを追加"
-              disabled={locked || templates.length >= MAX_TEMPLATES}
-              style={subtleButtonStyle}
-              onClick={() =>
-                startEdit({
-                  key: NEW_KEY,
-                  originalName: null,
-                  name: '',
-                  messages: [''],
-                  intervalMinutes: DEFAULT_INTERVAL,
-                  inUse: false,
-                })
-              }
-            >
-              + テンプレートを追加
-            </LoadingButton>
-            {templates.length >= MAX_TEMPLATES && (
-              <p style={noteStyle}>テンプレートは {MAX_TEMPLATES} 件まで登録できます</p>
-            )}
-          </div>
-        )}
-
-        <details style={{ marginTop: '16px' }}>
-          <summary style={{ fontSize: '12px', color: 'var(--c-ink-dim)', cursor: 'pointer' }}>
-            設定ごとの目安 (YouTube の API の無料枠で足りる配信の長さ)
-          </summary>
-          <table
-            style={{
-              marginTop: '8px',
-              fontSize: '12px',
-              color: 'var(--c-ink)',
-              borderCollapse: 'collapse',
-            }}
+        <div
+          style={{
+            marginTop: '12px',
+            display: 'flex',
+            gap: '8px',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+          }}
+        >
+          <input
+            type="text"
+            className="input-rule"
+            aria-label="新しい一言"
+            placeholder="例: チャンネル登録よろしくね！"
+            value={newText}
+            maxLength={MAX_PHRASE_LENGTH}
+            disabled={locked || full}
+            onChange={(e) => setNewText(e.target.value)}
+            style={{ flex: '1 1 240px' }}
+          />
+          <LoadingButton
+            variant="outline"
+            ariaLabel="一言を追加"
+            disabled={locked || full || newText.trim() === ''}
+            style={subtleButtonStyle}
+            onClick={() => add()}
           >
-            <thead>
-              <tr>
-                {['文言', '間隔', '1 時間の投稿', '足りる配信の長さ'].map((h) => (
-                  <th
-                    key={h}
-                    style={{
-                      textAlign: 'left',
-                      padding: '4px 12px 4px 0',
-                      borderBottom: '1px solid var(--c-line)',
-                    }}
-                  >
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {QUOTA_EXAMPLES.map(([count, minutes]) => {
-                const h = streamHoursWithinQuota(count, minutes)
-                return (
-                  <tr
-                    key={`${count}-${minutes}`}
-                    style={h < QUOTA_WARNING_HOURS ? { color: 'var(--c-error)' } : undefined}
-                  >
-                    <td style={{ padding: '4px 12px 4px 0' }}>{count} 件</td>
-                    <td style={{ padding: '4px 12px 4px 0' }}>{minutes} 分ごと</td>
-                    <td style={{ padding: '4px 12px 4px 0' }}>{postsPerHour(count, minutes)} 件</td>
-                    <td style={{ padding: '4px 12px 4px 0' }}>約 {h} 時間</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-          <p style={noteStyle}>
-            翻訳 bot の投稿 (1 日 100 件まで) と予備の分を残した目安です。1 日に 2
-            回配信するときは、合計の時間で確かめてください
+            + 追加
+          </LoadingButton>
+        </div>
+        {full && <p style={noteStyle}>一言は {MAX_PHRASES} 件まで登録できます</p>}
+        {addError && (
+          <p role="alert" style={errorStyle}>
+            {addError}
           </p>
-        </details>
+        )}
 
         {/* 2 回押しの確認と操作の結果は、画面の読み上げでも伝わるように status にする */}
         <div role="status">
-          {confirmDelete && <p style={warnStyle}>もう一度押すと「{confirmDelete}」を削除します</p>}
-          {notice && !actionError && <p style={successStyle}>{notice}</p>}
+          {confirmingDeleteId && <p style={warnStyle}>もう一度押すと一言 {confirmIndex} を削除します</p>}
+          {notice && <p style={successStyle}>{notice}</p>}
         </div>
         {actionError && (
           <p role="alert" style={errorStyle}>
