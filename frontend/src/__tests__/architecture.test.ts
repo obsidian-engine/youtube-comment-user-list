@@ -14,7 +14,9 @@ function sourceFiles(dir: string): string[] {
 
 function importsOf(file: string): string[] {
   const text = readFileSync(file, 'utf8')
-  return [...text.matchAll(/^import[^'"]*['"]([^'"]+)['"]/gm)].map((m) => m[1])
+  const pattern =
+    /^\s*(?:import|export)\b[^'"]*?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/gm
+  return [...text.matchAll(pattern)].map((m) => m[1] ?? m[2])
 }
 
 const rules = [
@@ -29,7 +31,7 @@ const rules = [
 describe('層の依存の向き', () => {
   const files = sourceFiles(SRC)
   for (const rule of rules) {
-    it(`${rule.from} が、通信の部品や画面の部品を読み込まない`, () => {
+    it(`${rule.from} が、禁止した場所の file を読み込まない`, () => {
       const violations = files
         .filter((f) => relative(SRC, f).startsWith(rule.from))
         .flatMap((f) =>
