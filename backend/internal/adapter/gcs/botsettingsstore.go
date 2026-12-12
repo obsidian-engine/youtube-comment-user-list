@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"cloud.google.com/go/storage"
+	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/domain"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/port"
 	"google.golang.org/api/googleapi"
 )
@@ -26,28 +27,28 @@ func NewBotSettingsStore(client *storage.Client, bucket string) *BotSettingsStor
 	return &BotSettingsStore{client: client, bucket: bucket}
 }
 
-func (s *BotSettingsStore) Load(ctx context.Context) (port.BotSettings, int64, error) {
+func (s *BotSettingsStore) Load(ctx context.Context) (domain.BotSettings, int64, error) {
 	rc, err := s.client.Bucket(s.bucket).Object(botSettingsObject).NewReader(ctx)
 	if err != nil {
 		if errors.Is(err, storage.ErrObjectNotExist) {
-			return port.BotSettings{}, 0, nil
+			return domain.BotSettings{}, 0, nil
 		}
-		return port.BotSettings{}, 0, fmt.Errorf("gcs: open %s: %w", botSettingsObject, err)
+		return domain.BotSettings{}, 0, fmt.Errorf("gcs: open %s: %w", botSettingsObject, err)
 	}
 	defer func() { _ = rc.Close() }()
 
 	data, err := io.ReadAll(rc)
 	if err != nil {
-		return port.BotSettings{}, 0, fmt.Errorf("gcs: read %s: %w", botSettingsObject, err)
+		return domain.BotSettings{}, 0, fmt.Errorf("gcs: read %s: %w", botSettingsObject, err)
 	}
-	var doc port.BotSettings
+	var doc domain.BotSettings
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return port.BotSettings{}, 0, fmt.Errorf("gcs: unmarshal %s: %w", botSettingsObject, err)
+		return domain.BotSettings{}, 0, fmt.Errorf("gcs: unmarshal %s: %w", botSettingsObject, err)
 	}
 	return doc, rc.Attrs.Generation, nil
 }
 
-func (s *BotSettingsStore) Save(ctx context.Context, doc port.BotSettings, version int64) error {
+func (s *BotSettingsStore) Save(ctx context.Context, doc domain.BotSettings, version int64) error {
 	data, err := json.Marshal(&doc)
 	if err != nil {
 		return fmt.Errorf("gcs: marshal %s: %w", botSettingsObject, err)

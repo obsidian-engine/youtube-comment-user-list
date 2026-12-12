@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"cloud.google.com/go/storage"
+	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/domain"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/port"
 	"google.golang.org/api/googleapi"
 )
@@ -26,28 +27,28 @@ func NewReplyTargetStore(client *storage.Client, bucket string) *ReplyTargetStor
 	return &ReplyTargetStore{client: client, bucket: bucket}
 }
 
-func (s *ReplyTargetStore) Load(ctx context.Context) (port.ReplyTargetDoc, int64, error) {
+func (s *ReplyTargetStore) Load(ctx context.Context) (domain.ReplyTargetDoc, int64, error) {
 	rc, err := s.client.Bucket(s.bucket).Object(replyTargetsObject).NewReader(ctx)
 	if err != nil {
 		if errors.Is(err, storage.ErrObjectNotExist) {
-			return port.ReplyTargetDoc{}, 0, nil
+			return domain.ReplyTargetDoc{}, 0, nil
 		}
-		return port.ReplyTargetDoc{}, 0, fmt.Errorf("gcs: open %s: %w", replyTargetsObject, err)
+		return domain.ReplyTargetDoc{}, 0, fmt.Errorf("gcs: open %s: %w", replyTargetsObject, err)
 	}
 	defer func() { _ = rc.Close() }()
 
 	data, err := io.ReadAll(rc)
 	if err != nil {
-		return port.ReplyTargetDoc{}, 0, fmt.Errorf("gcs: read %s: %w", replyTargetsObject, err)
+		return domain.ReplyTargetDoc{}, 0, fmt.Errorf("gcs: read %s: %w", replyTargetsObject, err)
 	}
-	var doc port.ReplyTargetDoc
+	var doc domain.ReplyTargetDoc
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return port.ReplyTargetDoc{}, 0, fmt.Errorf("gcs: unmarshal %s: %w", replyTargetsObject, err)
+		return domain.ReplyTargetDoc{}, 0, fmt.Errorf("gcs: unmarshal %s: %w", replyTargetsObject, err)
 	}
 	return doc, rc.Attrs.Generation, nil
 }
 
-func (s *ReplyTargetStore) Save(ctx context.Context, doc port.ReplyTargetDoc, version int64) error {
+func (s *ReplyTargetStore) Save(ctx context.Context, doc domain.ReplyTargetDoc, version int64) error {
 	data, err := json.Marshal(&doc)
 	if err != nil {
 		return fmt.Errorf("gcs: marshal %s: %w", replyTargetsObject, err)

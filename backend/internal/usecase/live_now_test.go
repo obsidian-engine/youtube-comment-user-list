@@ -113,7 +113,7 @@ type savesCountingStore struct {
 	saves int
 }
 
-func (s *savesCountingStore) Save(ctx context.Context, doc port.ReplyTargetDoc, version int64) error {
+func (s *savesCountingStore) Save(ctx context.Context, doc domain.ReplyTargetDoc, version int64) error {
 	s.saves++
 	return s.ReplyTargetStore.Save(ctx, doc, version)
 }
@@ -122,8 +122,8 @@ type failingLoadStore struct {
 	*memory.ReplyTargetStore
 }
 
-func (s *failingLoadStore) Load(context.Context) (port.ReplyTargetDoc, int64, error) {
-	return port.ReplyTargetDoc{}, 0, errors.New("gcs unavailable")
+func (s *failingLoadStore) Load(context.Context) (domain.ReplyTargetDoc, int64, error) {
+	return domain.ReplyTargetDoc{}, 0, errors.New("gcs unavailable")
 }
 
 var (
@@ -174,9 +174,9 @@ func (f *fakeUploads) addFillers(prefix string, n, perChannel int) []string {
 func newLiveNow(t *testing.T, yt *fakeUploads, channelIDs ...string) (*LiveNow, *savesCountingStore) {
 	t.Helper()
 	store := &savesCountingStore{ReplyTargetStore: memory.NewReplyTargetStore()}
-	doc := port.ReplyTargetDoc{}
+	doc := domain.ReplyTargetDoc{}
 	for _, id := range channelIDs {
-		doc.Targets = append(doc.Targets, port.ReplyTarget{ChannelID: id})
+		doc.Targets = append(doc.Targets, domain.ReplyTarget{ChannelID: id})
 	}
 	if err := store.ReplyTargetStore.Save(context.Background(), doc, 0); err != nil {
 		t.Fatal(err)

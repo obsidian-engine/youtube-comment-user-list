@@ -13,15 +13,15 @@ import (
 
 // BotSettingsView は画面に返す定期投稿の設定。
 type BotSettingsView struct {
-	Enabled         bool               `json:"enabled"`
-	Live            bool               `json:"live"`
-	Reserved        bool               `json:"reserved"`  // 配信の予約中か。予約中もオンにでき、配信が始まると投稿を始める
-	Available       bool               `json:"available"` // bot アカウントが設定され、投稿できるか
-	IntervalMinutes int                `json:"intervalMinutes"`
-	Messages        []string           `json:"messages"`
-	Templates       []port.BotTemplate `json:"templates"`
+	Enabled         bool                 `json:"enabled"`
+	Live            bool                 `json:"live"`
+	Reserved        bool                 `json:"reserved"`  // 配信の予約中か。予約中もオンにでき、配信が始まると投稿を始める
+	Available       bool                 `json:"available"` // bot アカウントが設定され、投稿できるか
+	IntervalMinutes int                  `json:"intervalMinutes"`
+	Messages        []string             `json:"messages"`
+	Templates       []domain.BotTemplate `json:"templates"`
 	// Phrases は登録した一言の一覧。Messages・IntervalMinutes・Templates は古い画面のために、保存した古い項目から計算して返す
-	Phrases []port.BotPhrase `json:"phrases"`
+	Phrases []domain.BotPhrase `json:"phrases"`
 	// NoPostReason は、オンにしても投稿しない理由。投稿できる状態なら空にする
 	NoPostReason string `json:"noPostReason"`
 }
@@ -66,14 +66,14 @@ func (u *BotSettingsUsecase) Set(ctx context.Context, enabled bool) (BotSettings
 			return BotSettingsView{}, &domain.APIError{Code: domain.ErrCodeConflict, Message: "定期投稿は配信中か予約中だけオンにできます"}
 		}
 	}
-	next, err := u.update(ctx, func(cur port.BotSettings) (port.BotSettings, error) {
+	next, err := u.update(ctx, func(cur domain.BotSettings) (domain.BotSettings, error) {
 		cur, _ = syncOncePhrases(migratePhrases(cur), st)
 		if !enabled {
 			return cur.Off(), nil
 		}
 		// 解除する前の一覧で件数を集計すると、前の配信の今回の一言も使う一言に含め、何も投稿しない状態でオンにできるので、解除した後の一覧で集計する。
 		if countActivePhrases(cur.Phrases) == 0 {
-			return port.BotSettings{}, &domain.APIError{Code: domain.ErrCodeConflict, Message: "使う一言が 0 件なので、定期投稿をオンにできません"}
+			return domain.BotSettings{}, &domain.APIError{Code: domain.ErrCodeConflict, Message: "使う一言が 0 件なので、定期投稿をオンにできません"}
 		}
 		cur.Enabled, cur.VideoID, cur.EnabledAt = true, st.VideoID, u.Clock.Now()
 		return cur, nil
@@ -88,7 +88,7 @@ func (u *BotSettingsUsecase) Set(ctx context.Context, enabled bool) (BotSettings
 type PhraseChange struct {
 	Text            *string
 	IntervalMinutes *int
-	Usage           *port.PhraseUsage
+	Usage           *domain.PhraseUsage
 }
 
 // AddPhrase は一言を一覧の最後に登録する。間隔は 20 分、使い方は使わないにする。
@@ -98,15 +98,15 @@ func (u *BotSettingsUsecase) AddPhrase(ctx context.Context, text string) (BotSet
 	if err != nil {
 		return BotSettingsView{}, err
 	}
-	return u.changePhrases(ctx, func(cur []port.BotPhrase) ([]port.BotPhrase, error) {
+	return u.changePhrases(ctx, func(cur []domain.BotPhrase) ([]domain.BotPhrase, error) {
 		if len(cur) >= MaxBotPhrases {
 			return nil, invalidPhrase(fmt.Sprintf("一言は %d 件まで登録できます。不要な一言を削除してください", MaxBotPhrases))
 		}
 		if err := checkSameText(cur, t, ""); err != nil {
 			return nil, err
 		}
-		return append(cur, port.BotPhrase{
-			ID: newPhraseID(), Text: t, IntervalMinutes: DefaultPhraseIntervalMinutes, Usage: port.PhraseUsageOff, ChangedAt: u.Clock.Now(),
+		return append(cur, domain.BotPhrase{
+			ID: newPhraseID(), Text: t, IntervalMinutes: DefaultPhraseIntervalMinutes, Usage: domain.PhraseUsageOff, ChangedAt: u.Clock.Now(),
 		}), nil
 	})
 }
@@ -119,8 +119,8 @@ func (u *BotSettingsUsecase) UpdatePhrase(ctx context.Context, id string, c Phra
 	if err != nil {
 		return BotSettingsView{}, err
 	}
-	return u.changePhrases(ctx, func(cur []port.BotPhrase) ([]port.BotPhrase, error) {
-		i := slices.IndexFunc(cur, func(p port.BotPhrase) bool { return p.ID == id })
+	return u.changePhrases(ctx, func(cur []domain.BotPhrase) ([]domain.BotPhrase, error) {
+		i := slices.IndexFunc(cur, func(p domain.BotPhrase) bool { return p.ID == id })
 		if i < 0 {
 			return nil, invalidPhrase("指定した一言が見つかりません。画面を開き直してください")
 		}
@@ -153,25 +153,25 @@ func (u *BotSettingsUsecase) UpdatePhrase(ctx context.Context, id string, c Phra
 
 // DeletePhrase は識別子が一致する一言を削除する。無いときも一覧を変えずに保存し、今の設定を返す。
 func (u *BotSettingsUsecase) DeletePhrase(ctx context.Context, id string) (BotSettingsView, error) {
-	return u.changePhrases(ctx, func(cur []port.BotPhrase) ([]port.BotPhrase, error) {
-		return slices.DeleteFunc(cur, func(p port.BotPhrase) bool { return p.ID == id }), nil
+	return u.changePhrases(ctx, func(cur []domain.BotPhrase) ([]domain.BotPhrase, error) {
+		return slices.DeleteFunc(cur, func(p domain.BotPhrase) bool { return p.ID == id }), nil
 	})
 }
 
 // changePhrases は保存先の最新の一言の一覧を change で書き換えて保存する。保存が重なったら読み直した一覧で判定し直す。
 // 移行していない記録は、書き換えの前に移行し、移行と操作を 1 回の保存にまとめる。
-func (u *BotSettingsUsecase) changePhrases(ctx context.Context, change func([]port.BotPhrase) ([]port.BotPhrase, error)) (BotSettingsView, error) {
+func (u *BotSettingsUsecase) changePhrases(ctx context.Context, change func([]domain.BotPhrase) ([]domain.BotPhrase, error)) (BotSettingsView, error) {
 	st, err := u.State.Get(ctx)
 	if err != nil {
 		return BotSettingsView{}, err
 	}
-	next, err := u.update(ctx, func(cur port.BotSettings) (port.BotSettings, error) {
+	next, err := u.update(ctx, func(cur domain.BotSettings) (domain.BotSettings, error) {
 		// 前の配信の今回の一言を解除せずに書き換えると、その一言を使う一言の上限の件数に含めてしまうので、書き換えの前に解除する。
 		cur, _ = syncOncePhrases(migratePhrases(cur), st)
 		// メモリの保存先は読み出した一覧と同じ配列を参照しているので、複製してから書き換える。
 		p, err := change(slices.Clone(cur.Phrases))
 		if err != nil {
-			return port.BotSettings{}, err
+			return domain.BotSettings{}, err
 		}
 		cur.Phrases = p
 		// 書き換えで今回にした一言は、書き換えの前の判定では今の配信に紐付かないので、書き換えた後にも今回の一言の紐付けと解除を判定し直す。
@@ -186,11 +186,11 @@ func (u *BotSettingsUsecase) changePhrases(ctx context.Context, change func([]po
 
 // saveSynced は保存先を読み、移行と今回の一言の紐付けと解除を反映した記録を返す。記録が変わるときは 1 回の保存にまとめる。
 // 別の保存と重なったら、読み直した記録で判定し直す (1 回まで)。
-func (u *BotSettingsUsecase) saveSynced(ctx context.Context, st domain.LiveState) (port.BotSettings, error) {
+func (u *BotSettingsUsecase) saveSynced(ctx context.Context, st domain.LiveState) (domain.BotSettings, error) {
 	for attempt := 0; ; attempt++ {
 		cur, ver, err := u.Store.Load(ctx)
 		if err != nil {
-			return port.BotSettings{}, err
+			return domain.BotSettings{}, err
 		}
 		next, changed := syncOncePhrases(migratePhrases(cur), st)
 		if !changed && cur.PhrasesMigrated {
@@ -208,7 +208,7 @@ func (u *BotSettingsUsecase) saveSynced(ctx context.Context, st domain.LiveState
 		}
 		// 保存していない移行の識別子を画面へ返すと、次の取得で移行し直して識別子が変わり、画面から変更・削除できなくなるので、移行を保存できなかったときは失敗を返す。
 		if !cur.PhrasesMigrated {
-			return port.BotSettings{}, err
+			return domain.BotSettings{}, err
 		}
 		// 紐付けと解除だけの保存の失敗は、投稿の処理と次の取得が保存をやり直すので、反映した記録を返す。
 		logging.Log(ctx, "warn", "BOT_SETTINGS", "save once phrases failed: %v", err)
@@ -218,15 +218,15 @@ func (u *BotSettingsUsecase) saveSynced(ctx context.Context, st domain.LiveState
 
 // update は保存先を読み、change で書き換えて保存し、スケジューラへ反映する。change が error を返したら何も保存せずにその error を返す。
 // 同時に保存されて ErrConflict になったときは、読み直して 1 回だけやり直す (後から保存した内容が有効になる)。
-func (u *BotSettingsUsecase) update(ctx context.Context, change func(port.BotSettings) (port.BotSettings, error)) (port.BotSettings, error) {
+func (u *BotSettingsUsecase) update(ctx context.Context, change func(domain.BotSettings) (domain.BotSettings, error)) (domain.BotSettings, error) {
 	for attempt := 0; ; attempt++ {
 		cur, ver, err := u.Store.Load(ctx)
 		if err != nil {
-			return port.BotSettings{}, err
+			return domain.BotSettings{}, err
 		}
 		next, err := change(cur)
 		if err != nil {
-			return port.BotSettings{}, err
+			return domain.BotSettings{}, err
 		}
 		err = u.Store.Save(ctx, next, ver)
 		if err == nil {
@@ -236,12 +236,12 @@ func (u *BotSettingsUsecase) update(ctx context.Context, change func(port.BotSet
 			return next, nil
 		}
 		if !errors.Is(err, port.ErrConflict) || attempt > 0 {
-			return port.BotSettings{}, err
+			return domain.BotSettings{}, err
 		}
 	}
 }
 
-func (u *BotSettingsUsecase) view(s port.BotSettings, st domain.LiveState) BotSettingsView {
+func (u *BotSettingsUsecase) view(s domain.BotSettings, st domain.LiveState) BotSettingsView {
 	return BotSettingsView{
 		Enabled:         isBotTarget(s, st) || isBotReserved(s, st),
 		Live:            st.Status == domain.StatusActive,
@@ -256,7 +256,7 @@ func (u *BotSettingsUsecase) view(s port.BotSettings, st domain.LiveState) BotSe
 }
 
 // noPostReason は、使う一言が 0 件なら投稿しない理由を返す。それ以外は空を返す。
-func noPostReason(s port.BotSettings) string {
+func noPostReason(s domain.BotSettings) string {
 	if countActivePhrases(s.Phrases) == 0 {
 		return "使う一言が 0 件なので投稿しません。一言を毎回か今回にしてください"
 	}
@@ -268,9 +268,9 @@ const DefaultBotTemplateName = "麻雀配信用"
 
 // templatesOrDefault は、一度も登録も削除もしていない (nil) ときは、今までの既定の文言と間隔を
 // 「麻雀配信用」として返す。全部削除した後の空の一覧はそのまま返す。
-func templatesOrDefault(t []port.BotTemplate) []port.BotTemplate {
+func templatesOrDefault(t []domain.BotTemplate) []domain.BotTemplate {
 	if t == nil {
-		return []port.BotTemplate{{
+		return []domain.BotTemplate{{
 			Name:            DefaultBotTemplateName,
 			Messages:        []string{ScheduledMessageA, ScheduledMessageB},
 			IntervalMinutes: ScheduledIntervalMinutes,
@@ -281,9 +281,9 @@ func templatesOrDefault(t []port.BotTemplate) []port.BotTemplate {
 
 // phrasesOrEmpty は、一言が 0 件の記録でも応答の phrases を null でなく空の一覧にする。
 // 空の一覧を保存すると記録から項目が消え、読み込みで nil になるため。
-func phrasesOrEmpty(ps []port.BotPhrase) []port.BotPhrase {
+func phrasesOrEmpty(ps []domain.BotPhrase) []domain.BotPhrase {
 	if ps == nil {
-		return []port.BotPhrase{}
+		return []domain.BotPhrase{}
 	}
 	return ps
 }

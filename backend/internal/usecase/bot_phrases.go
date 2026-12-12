@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/domain"
-	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/port"
 )
 
 // 登録できる一言の件数、同時に使える一言の件数、新しい一言の間隔。
@@ -30,7 +29,7 @@ var newPhraseID = uuid.NewString
 // 古い項目は書き換えないので、一言の一覧の無いバージョンへ backend を切り戻しても、古い項目で投稿を続けられる。
 // ただし切り戻したバージョンが記録を保存すると (自動のオフを含む) Phrases と PhrasesMigrated は記録から消え、
 // このバージョンで再び動かしたときに古い項目から移行し直す。切り戻していた間に登録・変更した一言は引き継がない。
-func migratePhrases(s port.BotSettings) port.BotSettings {
+func migratePhrases(s domain.BotSettings) domain.BotSettings {
 	if s.PhrasesMigrated {
 		return s
 	}
@@ -51,14 +50,14 @@ func migratePhrases(s port.BotSettings) port.BotSettings {
 	}
 	texts = uniqueTrimmed(append(texts, current...))
 
-	phrases := make([]port.BotPhrase, 0, len(texts))
+	phrases := make([]domain.BotPhrase, 0, len(texts))
 	for _, text := range texts {
-		usage := port.PhraseUsageOff
+		usage := domain.PhraseUsageOff
 		if always[text] {
-			usage = port.PhraseUsageAlways
+			usage = domain.PhraseUsageAlways
 		}
 		// 変えた時刻には、古い項目の文言と間隔を保存した時刻を引き継ぐ。
-		phrases = append(phrases, port.BotPhrase{ID: newPhraseID(), Text: text, IntervalMinutes: interval, Usage: usage, ChangedAt: s.ConfigSavedAt})
+		phrases = append(phrases, domain.BotPhrase{ID: newPhraseID(), Text: text, IntervalMinutes: interval, Usage: usage, ChangedAt: s.ConfigSavedAt})
 	}
 	s.Phrases = phrases
 	s.PhrasesMigrated = true
@@ -119,35 +118,35 @@ func validatePhraseInterval(minutes *int) error {
 }
 
 // validatePhraseUsage は、送られた使い方が 3 つの値のどれでもなければ invalid_argument を返す。省略 (nil) は検証しない。
-func validatePhraseUsage(u *port.PhraseUsage) error {
+func validatePhraseUsage(u *domain.PhraseUsage) error {
 	if u == nil {
 		return nil
 	}
 	switch *u {
-	case port.PhraseUsageOff, port.PhraseUsageOnce, port.PhraseUsageAlways:
+	case domain.PhraseUsageOff, domain.PhraseUsageOnce, domain.PhraseUsageAlways:
 		return nil
 	}
 	return invalidPhrase("使い方は off・once・always のどれかにしてください")
 }
 
 // checkSameText は、識別子が exceptID 以外の一言に同じ文があれば invalid_argument を返す。text は前後の空白を除いた文を渡す。
-func checkSameText(phrases []port.BotPhrase, text, exceptID string) error {
-	if slices.ContainsFunc(phrases, func(p port.BotPhrase) bool { return p.ID != exceptID && strings.TrimSpace(p.Text) == text }) {
+func checkSameText(phrases []domain.BotPhrase, text, exceptID string) error {
+	if slices.ContainsFunc(phrases, func(p domain.BotPhrase) bool { return p.ID != exceptID && strings.TrimSpace(p.Text) == text }) {
 		return invalidPhrase("同じ一言がすでに登録されています")
 	}
 	return nil
 }
 
 // checkUsageChange は、使い方を from から to へ変えてよいかを判定する。使う一言の件数は、毎回と今回の一言を合わせて集計する。
-func checkUsageChange(phrases []port.BotPhrase, from, to port.PhraseUsage) error {
-	if from == to || to == port.PhraseUsageOff {
+func checkUsageChange(phrases []domain.BotPhrase, from, to domain.PhraseUsage) error {
+	if from == to || to == domain.PhraseUsageOff {
 		return nil
 	}
 	// 今回から毎回への変更は、使う一言の件数が変わらないので上限を確かめない。
-	if from == port.PhraseUsageOnce {
+	if from == domain.PhraseUsageOnce {
 		return nil
 	}
-	if from == port.PhraseUsageAlways {
+	if from == domain.PhraseUsageAlways {
 		return invalidPhrase("毎回使う一言は今回だけにできません。使わないにしてから今回を指定してください")
 	}
 	if countActivePhrases(phrases) >= MaxActiveBotPhrases {
@@ -157,21 +156,21 @@ func checkUsageChange(phrases []port.BotPhrase, from, to port.PhraseUsage) error
 }
 
 // countActivePhrases は使う一言 (毎回と今回) の件数を返す。紐付けの無い今回の一言も含める。
-func countActivePhrases(phrases []port.BotPhrase) int {
+func countActivePhrases(phrases []domain.BotPhrase) int {
 	n := 0
 	for _, p := range phrases {
-		if p.Usage != port.PhraseUsageOff {
+		if p.Usage != domain.PhraseUsageOff {
 			n++
 		}
 	}
 	return n
 }
 
-func isOncePhrase(p port.BotPhrase) bool { return p.Usage == port.PhraseUsageOnce }
+func isOncePhrase(p domain.BotPhrase) bool { return p.Usage == domain.PhraseUsageOnce }
 
 // syncOncePhrases は、今回の一言の紐付けを配信の状態に合わせた記録と、記録が変わったかを返す。
 // 紐付けた配信が配信中でなくなったら (終了・リセット・別の配信・次の予約)、今回の一言を全部使わないにして紐付けを消す。
-func syncOncePhrases(s port.BotSettings, st domain.LiveState) (port.BotSettings, bool) {
+func syncOncePhrases(s domain.BotSettings, st domain.LiveState) (domain.BotSettings, bool) {
 	if !slices.ContainsFunc(s.Phrases, isOncePhrase) {
 		changed := s.OnceVideoID != ""
 		s.OnceVideoID = ""
@@ -194,7 +193,7 @@ func syncOncePhrases(s port.BotSettings, st domain.LiveState) (port.BotSettings,
 	phrases := slices.Clone(s.Phrases)
 	for i := range phrases {
 		if isOncePhrase(phrases[i]) {
-			phrases[i].Usage = port.PhraseUsageOff
+			phrases[i].Usage = domain.PhraseUsageOff
 		}
 	}
 	s.Phrases, s.OnceVideoID = phrases, ""

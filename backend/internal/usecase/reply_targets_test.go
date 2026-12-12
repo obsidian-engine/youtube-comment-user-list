@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/adapter/memory"
+	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/domain"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/port"
 )
 
@@ -21,12 +22,12 @@ type conflictOnceStore struct {
 	saves      int
 }
 
-func (s *conflictOnceStore) Save(ctx context.Context, doc port.ReplyTargetDoc, version int64) error {
+func (s *conflictOnceStore) Save(ctx context.Context, doc domain.ReplyTargetDoc, version int64) error {
 	s.saves++
 	if !s.conflicted {
 		s.conflicted = true
 		// 別の backend の保存で version が進んだ状態にする
-		other := port.ReplyTargetDoc{Targets: []port.ReplyTarget{{ChannelID: "UCother"}}}
+		other := domain.ReplyTargetDoc{Targets: []domain.ReplyTarget{{ChannelID: "UCother"}}}
 		if err := s.ReplyTargetStore.Save(ctx, other, version); err != nil {
 			return err
 		}
@@ -99,7 +100,7 @@ func TestReplyTargets_RetriesOnceOnConflictWithoutLosingOtherWrite(t *testing.T)
 
 type alwaysConflictStore struct{ *memory.ReplyTargetStore }
 
-func (s *alwaysConflictStore) Save(context.Context, port.ReplyTargetDoc, int64) error {
+func (s *alwaysConflictStore) Save(context.Context, domain.ReplyTargetDoc, int64) error {
 	return port.ErrConflict
 }
 
