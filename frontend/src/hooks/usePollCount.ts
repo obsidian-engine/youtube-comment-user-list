@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { searchComments, type Comment } from '../utils/api'
+import { searchComments } from '../utils/api'
+import type { Comment } from '../domain/types'
 import { mapHttpError } from '../utils/mapHttpError'
 import { useVoteTallyCore } from './useVoteTallyCore'
 import type { MatchMode } from '../utils/countVotes'

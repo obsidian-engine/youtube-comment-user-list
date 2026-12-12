@@ -1,4 +1,4 @@
-import type { Comment } from './api'
+import type { Comment } from '../domain/types'
 
 export type CommentSortOrder = 'newest' | 'oldest'
 

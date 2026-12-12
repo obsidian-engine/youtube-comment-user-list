@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { renderHook, act, waitFor } from '@testing-library/react'
 import { usePollCount } from '../usePollCount'
 import * as api from '../../utils/api'
-import type { Comment } from '../../utils/api'
+import type { Comment } from '../../domain/types'
 
 vi.mock('../../utils/api', async () => {
   const actual = await vi.importActual<typeof api>('../../utils/api')

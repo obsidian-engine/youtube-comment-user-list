@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { countVotes } from '../countVotes'
-import type { Comment } from '../api'
+import type { Comment } from '../../domain/types'
 
 const c = (
   channelId: string,

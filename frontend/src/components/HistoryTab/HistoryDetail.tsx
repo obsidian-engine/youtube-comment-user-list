@@ -1,4 +1,4 @@
-import type { HistorySnapshot } from '../../utils/api'
+import type { HistorySnapshot } from '../../domain/types'
 import { formatSnapshotSavedAt } from '../../hooks/useAppState'
 import { HistoryUserTable } from './HistoryUserTable'
 import { HistoryCommentSearch } from './HistoryCommentSearch'

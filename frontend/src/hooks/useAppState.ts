@@ -9,7 +9,7 @@ import {
 } from '../utils/api'
 import { logger } from '../utils/logger'
 import { decideUsers } from '../utils/decideUsers'
-import type { User } from '../utils/api'
+import type { User } from '../domain/types'
 import type { LogLevel } from './useLogEntries'
 
 const TOAST_KEY = 'snapshotRestoreToastShown'

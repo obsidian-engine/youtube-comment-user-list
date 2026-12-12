@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef } from 'react'
 import { getLiveNow, BackendError } from '../utils/api'
-import type { LiveStream } from '../utils/api'
+import type { LiveStream } from '../domain/types'
 import { logger } from '../utils/logger'
 
 export type LiveNowErrorKind = 'quota' | 'other'

@@ -1,5 +1,5 @@
 import { useMemo, useState, useCallback } from 'react'
-import type { User } from '../../utils/api'
+import type { User } from '../../domain/types'
 import { sortUsersStable } from '../../utils/sortUsers'
 import { Tooltip } from '../Tooltip'
 import { isJapaneseTextTooLong, truncateJapaneseText } from '../../utils/textUtils'
@@ -148,11 +148,11 @@ export function HistoryUserTable({ users }: HistoryUserTableProps) {
                   transition: 'background 0.15s',
                 }}
                 onMouseEnter={(e) => {
-                  (e.currentTarget as HTMLTableRowElement).style.background =
+                  ;(e.currentTarget as HTMLTableRowElement).style.background =
                     'rgba(0,108,138,0.06)'
                 }}
                 onMouseLeave={(e) => {
-                  (e.currentTarget as HTMLTableRowElement).style.background = rowBg
+                  ;(e.currentTarget as HTMLTableRowElement).style.background = rowBg
                 }}
               >
                 <td

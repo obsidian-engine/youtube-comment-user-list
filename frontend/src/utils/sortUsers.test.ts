@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest'
 import { sortUsersStable } from './sortUsers'
-import type { User } from './api'
+import type { User } from '../domain/types'
 
 describe('ユーザー並び順', () => {
   test('初回コメント時間→チャンネルIDの優先で安定ソートされる', () => {
@@ -9,20 +9,20 @@ describe('ユーザー並び順', () => {
         channelId: 'UC3',
         displayName: 'User3',
         joinedAt: '2024-01-01T12:00:00Z',
-        firstCommentedAt: '2024-01-01T10:30:00Z'
+        firstCommentedAt: '2024-01-01T10:30:00Z',
       },
       {
         channelId: 'UC1',
         displayName: 'User1',
         joinedAt: '2024-01-01T12:00:00Z',
-        firstCommentedAt: '2024-01-01T10:00:00Z'
+        firstCommentedAt: '2024-01-01T10:00:00Z',
       },
       {
         channelId: 'UC2',
         displayName: 'User2',
         joinedAt: '2024-01-01T12:00:00Z',
-        firstCommentedAt: '2024-01-01T10:00:00Z'  // UC1と同時間
-      }
+        firstCommentedAt: '2024-01-01T10:00:00Z', // UC1と同時間
+      },
     ]
 
     const sorted = sortUsersStable(users)
@@ -37,15 +37,15 @@ describe('ユーザー並び順', () => {
       {
         channelId: 'UC2',
         displayName: 'NoFirstComment',
-        joinedAt: '2024-01-01T12:00:00Z'
+        joinedAt: '2024-01-01T12:00:00Z',
         // firstCommentedAt なし
       },
       {
         channelId: 'UC1',
         displayName: 'WithFirstComment',
         joinedAt: '2024-01-01T12:00:00Z',
-        firstCommentedAt: '2024-01-01T10:00:00Z'
-      }
+        firstCommentedAt: '2024-01-01T10:00:00Z',
+      },
     ]
 
     const sorted = sortUsersStable(users)
@@ -60,14 +60,14 @@ describe('ユーザー並び順', () => {
         channelId: 'UC2',
         displayName: 'InvalidDate',
         joinedAt: '2024-01-01T12:00:00Z',
-        firstCommentedAt: 'invalid-date'
+        firstCommentedAt: 'invalid-date',
       },
       {
         channelId: 'UC1',
         displayName: 'ValidDate',
         joinedAt: '2024-01-01T12:00:00Z',
-        firstCommentedAt: '2024-01-01T10:00:00Z'
-      }
+        firstCommentedAt: '2024-01-01T10:00:00Z',
+      },
     ]
 
     const sorted = sortUsersStable(users)
@@ -81,18 +81,18 @@ describe('ユーザー並び順', () => {
       {
         channelId: 'UC3',
         displayName: 'User3',
-        joinedAt: '2024-01-01T12:00:00Z'
+        joinedAt: '2024-01-01T12:00:00Z',
       },
       {
         channelId: 'UC1',
         displayName: 'User1',
-        joinedAt: '2024-01-01T12:00:00Z'
+        joinedAt: '2024-01-01T12:00:00Z',
       },
       {
         channelId: 'UC2',
         displayName: 'User2',
-        joinedAt: '2024-01-01T12:00:00Z'
-      }
+        joinedAt: '2024-01-01T12:00:00Z',
+      },
     ]
 
     const sorted = sortUsersStable(users)

@@ -1,14 +1,8 @@
 import { describe, test, expect, beforeEach } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../mocks/setup'
-import {
-  getHistorySnapshots,
-  getHistorySnapshot,
-  BackendError,
-  type HistorySummary,
-  type HistorySnapshot,
-  type ErrorResponse,
-} from '../api'
+import { getHistorySnapshots, getHistorySnapshot, BackendError, type ErrorResponse } from '../api'
+import type { HistorySummary, HistorySnapshot } from '../../domain/types'
 
 describe('getHistorySnapshots', () => {
   beforeEach(() => {

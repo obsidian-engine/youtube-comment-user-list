@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'vitest'
 import { decideUsers } from '../decideUsers'
 import { sortUsersStable } from '../sortUsers'
-import type { User } from '../api'
+import type { User } from '../../domain/types'
 
 const mkUser = (
   channelId: string,

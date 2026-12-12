@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react'
-import type { Comment } from '../utils/api'
+import type { Comment } from '../domain/types'
 import type { MatchMode, VoteCounts, VoteVoters } from '../utils/countVotes'
 import { parseKeywords } from '../utils/parseKeywords'
 import { useVoteTallyCore } from './useVoteTallyCore'

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useBotSettings } from '../hooks/useBotSettings'
-import type { BotPhrase, BotSettings, PhraseUsage } from '../utils/api'
+import type { BotPhrase, BotSettings, PhraseUsage } from '../domain/types'
 import { LoadingButton } from './LoadingButton'
 import { SELECT_CLASS } from '../utils/styles'
 
@@ -499,7 +499,9 @@ export function BotSettingsTab({ status, videoId }: Props) {
 
         {/* 2 回押しの確認と操作の結果は、画面の読み上げでも伝わるように status にする */}
         <div role="status">
-          {confirmingDeleteId && <p style={warnStyle}>もう一度押すと一言 {confirmIndex} を削除します</p>}
+          {confirmingDeleteId && (
+            <p style={warnStyle}>もう一度押すと一言 {confirmIndex} を削除します</p>
+          )}
           {notice && <p style={successStyle}>{notice}</p>}
         </div>
         {actionError && (

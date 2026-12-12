@@ -1,7 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import { HistoryVotes } from '../HistoryVotes'
-import type { Comment } from '../../../utils/api'
+import type { Comment } from '../../../domain/types'
 
 beforeEach(() => {
   Object.assign(navigator, {

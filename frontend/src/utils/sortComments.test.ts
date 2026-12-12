@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest'
 import { sortComments } from './sortComments'
-import type { Comment } from './api'
+import type { Comment } from '../domain/types'
 
 const comment = (id: string, publishedAt: string): Comment => ({
   id,

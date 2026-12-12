@@ -1,7 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { vi, describe, test, expect, beforeEach } from 'vitest'
 import { HistoryList } from '../HistoryList'
-import type { HistorySummary } from '../../../utils/api'
+import type { HistorySummary } from '../../../domain/types'
 
 vi.mock('../../../hooks/useAppState', () => ({
   formatSnapshotSavedAt: (s: string) => s,
