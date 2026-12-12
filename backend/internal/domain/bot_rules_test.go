@@ -62,7 +62,7 @@ func TestBotSettings_HasActivePhrase(t *testing.T) {
 		want    bool
 	}{
 		{name: "一言が 0 件のとき、使う一言は無い"},
-		{name: "全部が使わないのとき、使う一言は無い", phrases: []BotPhrase{{Usage: PhraseUsageOff}}},
+		{name: "全部が使わない一言のとき、使う一言は無い", phrases: []BotPhrase{{Usage: PhraseUsageOff}}},
 		{name: "今回の一言が 1 件あるとき、使う一言がある", phrases: []BotPhrase{{Usage: PhraseUsageOff}, {Usage: PhraseUsageOnce}}, want: true},
 	}
 	for _, tt := range tests {

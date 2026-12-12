@@ -44,7 +44,7 @@ func (s BotSettings) HasActivePhrase() bool {
 	return CountActivePhrases(s.Phrases) > 0
 }
 
-// CountActivePhrases は、毎回か今回の一言の件数を返す。
+// CountActivePhrases は、毎回か今回の一言の件数を返す。紐付けの無い今回の一言も含める。
 func CountActivePhrases(phrases []BotPhrase) int {
 	n := 0
 	for _, p := range phrases {
