@@ -43,7 +43,7 @@ func (s *ReplyRecordStore) CountSentSince(_ context.Context, since time.Time) (i
 	defer s.mu.Unlock()
 	n := 0
 	for _, doc := range s.docs {
-		n += domain.CountSent(doc, since)
+		n += doc.CountSent(since)
 	}
 	return n, nil
 }

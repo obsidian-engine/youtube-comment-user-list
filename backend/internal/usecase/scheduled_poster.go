@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -19,8 +18,6 @@ const (
 	ScheduledMessageB        = "裏で先生に見ていただいてるので、打牌に関するアドバイスや批判等は不要です"
 	ScheduledIntervalMinutes = 20
 )
-
-var scheduleLocation = mustLoadLocation("Asia/Tokyo")
 
 // ScheduledPoster は GET /status のたびに呼ばれ、回が来ていれば、その回の一言を一覧の並び順に 1 件ずつ投稿する。
 // 回は、投稿に使う一言ごとに JST の 0 時から間隔で区切った時刻のうち、今の時刻以前で最も遅い時刻。
@@ -70,50 +67,6 @@ func scheduleInterval(s domain.BotSettings) int {
 // settingsCheckMinutes は、回の判定のために保存先を読み直す区切り (分)。一言に指定できる間隔の区切りは、どれもこの区切りに当たる。
 const settingsCheckMinutes = 10
 
-// isPostingPhrase は、一言を今の配信の投稿に使うかを返す。今回の一言は、今の配信に紐付けたときだけ使う。
-func isPostingPhrase(s domain.BotSettings, ph domain.BotPhrase, st domain.LiveState) bool {
-	switch ph.Usage {
-	case domain.PhraseUsageAlways:
-		return true
-	case domain.PhraseUsageOnce:
-		return s.OnceVideoID != "" && s.OnceVideoID == st.VideoID
-	}
-	return false
-}
-
-// latestRound は、now 以前で最も新しい回の時刻と、その回に投稿する一言の文を返す。回が無ければ zero と nil を返す。
-// 回は、投稿に使う一言ごとの最新の区切りのうち最も遅い時刻で、文はその時刻が区切りに当たる一言を一覧の並び順に並べる。
-// 一言ごとの区切りは、オンにした時刻・配信が始まった時刻・その一言を変えた時刻のうち最も遅い時刻より後だけを使う。
-// 予約中にオンにしたときは、配信の開始の直後に投稿せず、開始の後の最初の区切りから投稿する。
-func latestRound(s domain.BotSettings, st domain.LiveState, now time.Time) (time.Time, []string) {
-	s = migratePhrases(s)
-	base := s.EnabledAt
-	if st.StartedAt.After(base) {
-		base = st.StartedAt
-	}
-	var slot time.Time
-	var texts []string
-	for _, ph := range s.Phrases {
-		// 間隔は入口と移行で検証するが、保存先を直接書き換えた記録で 0 による割り算を起こさないよう、受け付けない間隔の一言は使わない。
-		if !isPostingPhrase(s, ph, st) || !slices.Contains(allowedPhraseIntervalMinutes, ph.IntervalMinutes) {
-			continue
-		}
-		lowerBound := base
-		if ph.ChangedAt.After(lowerBound) {
-			lowerBound = ph.ChangedAt
-		}
-		t := latestSlot(now, lowerBound, ph.IntervalMinutes)
-		switch {
-		case t.IsZero() || t.Before(slot):
-		case t.After(slot):
-			slot, texts = t, []string{ph.Text}
-		default:
-			texts = append(texts, ph.Text)
-		}
-	}
-	return slot, texts
-}
-
 // scheduledPostTimeout は 1 回の OnStatus で保存先と YouTube を呼ぶ時間の上限。
 const scheduledPostTimeout = 10 * time.Second
 
@@ -151,22 +104,22 @@ func (p *ScheduledPoster) OnStatus(ctx context.Context, st domain.LiveState) {
 		p.lastStatus = st.Status
 		p.lastVideoID = st.VideoID
 	}
-	if !isBotTarget(p.settings, st) {
+	if !p.settings.IsTarget(st) {
 		return
 	}
 	// 別のサーバで一言を変えると控えが古くなり、控えで使う一言が 0 件なら回が求まらず投稿を再開しない。10 分の区切りごとに読み直す。
-	if tick := latestSlot(now, time.Time{}, settingsCheckMinutes); tick.After(p.checkedAt) {
+	if tick := domain.LatestSlot(now, time.Time{}, settingsCheckMinutes); tick.After(p.checkedAt) {
 		s, err := p.loadSynced(ctx, st)
 		if err != nil {
 			log.Printf("[SCHEDULED_POST] load settings failed: %v", err)
 			return
 		}
 		p.settings, p.checkedAt = s, tick
-		if !isBotTarget(s, st) {
+		if !s.IsTarget(st) {
 			return
 		}
 	}
-	slot, _ := latestRound(p.settings, st, now)
+	slot, _ := migratePhrases(p.settings).LatestRound(st, now)
 	prog := p.ensureProgress(p.settings, time.Time{})
 	round := prog.round
 	if round != nil && !slot.IsZero() && slot.After(round.slot) {
@@ -195,7 +148,7 @@ func (p *ScheduledPoster) OnStatus(ctx context.Context, st domain.LiveState) {
 
 	if round == nil {
 		// 読み直す前の控えで回と文を決めると、別のサーバで使わないにした一言や変える前の文を投稿することがあるので、読み直した記録で決め直す。
-		slot, texts := latestRound(latest, st, now)
+		slot, texts := migratePhrases(latest).LatestRound(st, now)
 		if slot.IsZero() || !slot.After(prog.done) || len(texts) == 0 {
 			return
 		}
@@ -230,10 +183,10 @@ func (p *ScheduledPoster) reload(ctx context.Context, st domain.LiveState, now t
 		return false, err
 	}
 	p.settings = s
-	p.checkedAt = latestSlot(now, time.Time{}, settingsCheckMinutes)
+	p.checkedAt = domain.LatestSlot(now, time.Time{}, settingsCheckMinutes)
 	if s.Enabled {
 		// 起動の直後や反映の直後に、過ぎた回の一言をまとめて投稿しないよう、最新の回を投稿済みとみなす。
-		slot, _ := latestRound(s, st, now)
+		slot, _ := migratePhrases(s).LatestRound(st, now)
 		p.ensureProgress(s, slot)
 	}
 	return saved, nil
@@ -286,7 +239,7 @@ func syncForPoster(raw domain.BotSettings, st domain.LiveState) (s, next domain.
 		// 移行は設定の取得と一言の操作で保存する。投稿の処理は、移行の前の記録にオフだけを反映して保存する。
 		next, changed = raw, false
 	}
-	if s.Enabled && !isBotTarget(s, st) && !isBotReserved(s, st) {
+	if s.Enabled && !s.IsTarget(st) && !s.IsReserved(st) {
 		s, next, changed = s.Off(), next.Off(), true
 	}
 	return s, next, changed
@@ -296,16 +249,6 @@ func syncForPoster(raw domain.BotSettings, st domain.LiveState) (s, next domain.
 // 一言は比べない。変わっていても、投稿の途中の回は固定した文で進み、次の回から新しい内容を使う。
 func sameOnOff(a, b domain.BotSettings) bool {
 	return a.Enabled == b.Enabled && a.VideoID == b.VideoID && a.EnabledAt.Equal(b.EnabledAt)
-}
-
-// isBotTarget は、保存先がオンで、対象の配信が今の配信中の配信かを返す。投稿の可否はこの判定で決める。
-func isBotTarget(s domain.BotSettings, st domain.LiveState) bool {
-	return s.Enabled && st.Status == domain.StatusActive && s.VideoID != "" && s.VideoID == st.VideoID
-}
-
-// isBotReserved は、保存先がオンで、対象の配信が今予約中の配信かを返す。予約中は投稿せず、配信が始まると isBotTarget が真になる。
-func isBotReserved(s domain.BotSettings, st domain.LiveState) bool {
-	return s.Enabled && st.Status == domain.StatusReserved && s.VideoID != "" && s.VideoID == st.VideoID
 }
 
 // ensureProgress は (配信, オンにした時刻) の組の記録を返す。記録が無いときは done を初期値にして作る。
@@ -320,18 +263,4 @@ func (p *ScheduledPoster) ensureProgress(s domain.BotSettings, done time.Time) *
 		p.progress[key] = prog
 	}
 	return prog
-}
-
-// latestSlot は now 以前で最も新しい、JST の 0 時を起点に intervalMinutes で区切った時刻を返す。
-// それが lowerBound 以前なら回は無いので zero を返す。
-func latestSlot(now, lowerBound time.Time, intervalMinutes int) time.Time {
-	t := now.In(scheduleLocation)
-	// 毎時 00 分を起点にすると、1 時間を割り切らない 90 分と 120 分の間隔も 1 時間ごとの区切りになるので、0 時を起点にする。
-	day := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, scheduleLocation)
-	minutes := int(t.Sub(day) / time.Minute)
-	slot := day.Add(time.Duration(minutes/intervalMinutes*intervalMinutes) * time.Minute)
-	if !slot.After(lowerBound) {
-		return time.Time{}
-	}
-	return slot
 }
