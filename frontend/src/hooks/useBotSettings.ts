@@ -7,7 +7,7 @@ import {
   deleteBotPhrase,
 } from '../utils/api'
 import { BackendError } from '../utils/api'
-import type { BotPhraseChange, BotSettings } from '../utils/api'
+import type { BotPhraseChange, BotSettings } from '../domain/types'
 
 // liveKey は配信の status と videoId。配信が終わるか切り替わるとサーバ側で自動でオフになるので、変わったら読み直す
 export function useBotSettings(liveKey?: string) {

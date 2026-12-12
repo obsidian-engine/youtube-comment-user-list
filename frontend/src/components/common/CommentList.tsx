@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { CommentRow } from './CommentRow'
 import { SortableHeader } from './SortableHeader'
-import type { Comment } from '../../utils/api'
+import type { Comment } from '../../domain/types'
 import { sortComments, type CommentSortOrder } from '../../utils/sortComments'
 import { TABLE_HEAD_STYLE } from '../../utils/styles'
 

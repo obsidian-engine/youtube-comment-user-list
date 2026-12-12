@@ -3,8 +3,13 @@ import { describe, test, expect } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { server } from '../../mocks/setup'
 import { __mock } from '../../mocks/handlers'
-import type { BotPhrase } from '../../utils/api'
-import { BotSettingsTab, nextPostTime, postsPerHour, streamHoursWithinQuota } from '../BotSettingsTab'
+import type { BotPhrase } from '../../domain/types'
+import {
+  BotSettingsTab,
+  nextPostTime,
+  postsPerHour,
+  streamHoursWithinQuota,
+} from '../BotSettingsTab'
 
 const phrase = (id: string, usage: BotPhrase['usage'], intervalMinutes = 20): BotPhrase => ({
   id,
@@ -147,7 +152,8 @@ describe('BotSettingsTab', () => {
     await screen.findByRole('checkbox', { name: '定期投稿 bot' })
   }
 
-  const rows = () => within(screen.getByRole('list', { name: '登録した一言' })).getAllByRole('listitem')
+  const rows = () =>
+    within(screen.getByRole('list', { name: '登録した一言' })).getAllByRole('listitem')
 
   const addPhrase = (text: string) => {
     fireEvent.change(screen.getByLabelText('新しい一言'), { target: { value: text } })
@@ -218,7 +224,10 @@ describe('BotSettingsTab', () => {
   })
 
   const rejectWith = (message: string) =>
-    HttpResponse.json({ error: 'invalid_argument', message, code: 'invalid_argument' }, { status: 400 })
+    HttpResponse.json(
+      { error: 'invalid_argument', message, code: 'invalid_argument' },
+      { status: 400 },
+    )
 
   test('使い方の変更に backend が 400 を返したら理由を表示し、送るのは id と使い方だけにする', async () => {
     const bodies: unknown[] = []
@@ -231,7 +240,9 @@ describe('BotSettingsTab', () => {
     await ready()
     const id = __mock.botPhrases[0].id
     fireEvent.change(screen.getByLabelText('一言 1 の使い方'), { target: { value: 'off' } })
-    expect(await screen.findByRole('alert')).toHaveTextContent('使い方を変えられませんでした: テストの理由')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '使い方を変えられませんでした: テストの理由',
+    )
     expect(bodies).toEqual([{ id, usage: 'off' }])
     expect((screen.getByLabelText('一言 1 の使い方') as HTMLSelectElement).value).toBe('always')
   })
@@ -242,7 +253,9 @@ describe('BotSettingsTab', () => {
     fireEvent.click(screen.getByRole('button', { name: '一言 1 を編集' }))
     fireEvent.change(screen.getByLabelText('一言 1 の文'), { target: { value: '書きかけの一言' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('一言を保存できませんでした: テストの理由')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '一言を保存できませんでした: テストの理由',
+    )
     expect(screen.getByLabelText('一言 1 の文')).toHaveValue('書きかけの一言')
   })
 
@@ -275,7 +288,12 @@ describe('BotSettingsTab', () => {
   })
 
   test('使う一言が 3 件なら、使わない一言を今回にも毎回にもできない。毎回の一言は今回にできない', async () => {
-    __mock.botPhrases = [phrase('a', 'always'), phrase('b', 'always'), phrase('c', 'once'), phrase('d', 'off')]
+    __mock.botPhrases = [
+      phrase('a', 'always'),
+      phrase('b', 'always'),
+      phrase('c', 'once'),
+      phrase('d', 'off'),
+    ]
     await ready()
     expect(screen.getByText('使う一言 3 / 3 件')).toBeInTheDocument()
     const option = (n: number, label: string) =>
@@ -294,7 +312,9 @@ describe('BotSettingsTab', () => {
     await ready()
     expect(screen.getByRole('checkbox', { name: '定期投稿 bot' })).toBeDisabled()
     expect(
-      screen.getByText('使う一言が 0 件なのでオンにできません。一言を「毎回」か「今回」にしてください'),
+      screen.getByText(
+        '使う一言が 0 件なのでオンにできません。一言を「毎回」か「今回」にしてください',
+      ),
     ).toBeInTheDocument()
     // オフのときは、応答の投稿しない理由を重ねて表示しない
     expect(screen.queryByText(/0 件なので投稿しません/)).not.toBeInTheDocument()

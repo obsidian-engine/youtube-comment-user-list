@@ -2,7 +2,8 @@ import { renderHook, act } from '@testing-library/react'
 import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { useLiveNow } from '../useLiveNow'
 import { BackendError } from '../../utils/api'
-import type { LiveNowResponse, LiveStream } from '../../utils/api'
+import type { LiveNowResponse } from '../../utils/api'
+import type { LiveStream } from '../../domain/types'
 
 const mockGetLiveNow = vi.fn()
 

@@ -1,4 +1,4 @@
-import type { Comment } from './api'
+import type { Comment } from '../domain/types'
 
 export type VoteCounts = Record<string, number>
 export type Voter = { channelId: string; displayName: string; handle?: string; message: string }

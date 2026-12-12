@@ -1,3 +1,14 @@
+import type {
+  User,
+  Comment,
+  HistorySummary,
+  HistorySnapshot,
+  ReplyTarget,
+  LiveStream,
+  BotSettings,
+  BotPhraseChange,
+} from '../domain/types'
+
 // backend へは Vercel の関数 (api/proxy.ts) を経由して接続する。
 // backend の API key は関数側の環境変数にだけ置き、bundle に含めない。
 export const BASE = '/api/b'
@@ -84,15 +95,6 @@ export async function getStatus(signal?: AbortSignal): Promise<StatusResponse> {
   return json<StatusResponse>(res)
 }
 
-export type User = {
-  channelId: string
-  displayName: string
-  joinedAt: string
-  firstCommentedAt?: string
-  commentCount?: number
-  latestCommentedAt?: string
-}
-
 export async function getUsers(signal?: AbortSignal): Promise<User[] | null> {
   const res = await fetch(`${BASE}/users.json`, { signal })
   return json<User[] | null>(res)
@@ -145,15 +147,6 @@ export async function postReset(signal?: AbortSignal): Promise<void> {
   await throwIfError(res)
 }
 
-export type Comment = {
-  id: string
-  channelId: string
-  displayName: string
-  handle?: string
-  message: string
-  publishedAt: string
-}
-
 const MAX_RETRIES = 3
 const INITIAL_DELAY = 1000
 
@@ -198,27 +191,6 @@ export async function searchComments(
   return fetchWithRetry<Comment[] | null>(`${BASE}/comments?${params}`, { signal })
 }
 
-export interface HistorySummary {
-  videoId: string
-  savedAt: string
-  userCount: number
-  commentCount: number
-  videoTitle?: string
-  channelTitle?: string
-}
-
-export interface HistorySnapshot {
-  videoId: string
-  liveChatId?: string
-  savedAt: string
-  videoTitle?: string
-  channelTitle?: string
-  users: User[]
-  comments: Comment[]
-  processedMsgs?: string[]
-  state?: { status?: string; startedAt?: string; endedAt?: string }
-}
-
 export async function getHistorySnapshots(signal?: AbortSignal): Promise<HistorySummary[]> {
   const res = await fetch(`${BASE}/history/snapshots`, { signal })
   if (!res.ok) return parseErrorResponse(res)
@@ -237,25 +209,10 @@ export async function getHistorySnapshot(
   return res.json() as Promise<HistorySnapshot>
 }
 
-export type ReplyTarget = {
-  channelId: string
-  setAt: string
-}
-
 export async function getReplyTargets(signal?: AbortSignal): Promise<ReplyTarget[]> {
   const res = await fetch(`${BASE}/reply-targets`, { signal })
   const body = await json<{ targets: ReplyTarget[] }>(res)
   return body.targets ?? []
-}
-
-export type LiveStream = {
-  channelId: string
-  channelName: string
-  title: string
-  url: string
-  startedAt: string
-  // 人数が非公開の配信と 0 人の配信では、サーバが項目を省く
-  concurrentViewers?: number
 }
 
 export type LiveNowResponse = {
@@ -275,35 +232,6 @@ export async function putReplyTarget(channelId: string, enabled: boolean): Promi
     body: JSON.stringify({ enabled }),
   })
   await throwIfError(res)
-}
-
-export type BotSettings = {
-  enabled: boolean
-  live: boolean
-  // 配信の予約中か。予約中もオンにでき、配信が始まると投稿を始める。古い backend の応答には無い
-  reserved?: boolean
-  // bot アカウントが設定され、投稿できるか
-  available: boolean
-  // 登録した一言の一覧。並び順は登録した順で、同じ時刻の回ではこの順に投稿する
-  phrases: BotPhrase[]
-  // オンでも投稿しない理由 (使う一言が 0 件など)。投稿できる状態なら空。古い backend の応答には無い
-  noPostReason?: string
-}
-
-// 一言の使い方。off は使わない、once は今の配信 (配信していないときは次に始まる配信) だけ使う、always は毎回使う
-export type PhraseUsage = 'off' | 'once' | 'always'
-
-export type BotPhrase = {
-  id: string
-  text: string
-  intervalMinutes: number
-  usage: PhraseUsage
-}
-
-export type BotPhraseChange = {
-  text?: string
-  intervalMinutes?: number
-  usage?: PhraseUsage
 }
 
 export async function getBotSettings(signal?: AbortSignal): Promise<BotSettings> {

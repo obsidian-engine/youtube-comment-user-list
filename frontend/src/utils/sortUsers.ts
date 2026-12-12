@@ -1,4 +1,4 @@
-import type { User } from './api'
+import type { User } from '../domain/types'
 
 /**
  * 並び順: 初回コメント時間(昇順) → channelId(昇順) → displayName(昇順)
@@ -26,4 +26,3 @@ export function sortUsersStable(input: readonly User[]): User[] {
     return na.localeCompare(nb, 'en')
   })
 }
-

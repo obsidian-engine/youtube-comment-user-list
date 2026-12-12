@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Comment } from '../utils/api'
+import type { Comment } from '../domain/types'
 import { countVotes, type MatchMode, type VoteCounts, type VoteVoters } from '../utils/countVotes'
 import { loadStoredMatchMode, saveStoredMatchMode } from '../utils/pollMatchMode'
 

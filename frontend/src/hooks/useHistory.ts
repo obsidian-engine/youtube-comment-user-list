@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef } from 'react'
 import { getHistorySnapshots, getHistorySnapshot } from '../utils/api'
-import type { HistorySummary, HistorySnapshot } from '../utils/api'
+import type { HistorySummary, HistorySnapshot } from '../domain/types'
 import { logger } from '../utils/logger'
 
 export interface UseHistoryReturn {

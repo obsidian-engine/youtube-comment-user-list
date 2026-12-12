@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw'
-import type { BotPhrase, PhraseUsage } from '../utils/api'
+import type { BotPhrase, PhraseUsage } from '../domain/types'
 
 type User = {
   channelId: string
@@ -16,7 +16,10 @@ let videoId: string | undefined
 let botEnabled = false
 let botLive = false
 let botReserved = false
-const DEFAULT_MESSAGES = ['段位戦配信につき、コメント前に概要欄をご一読ください👍', '裏で先生に見ていただいてるので、打牌に関するアドバイスや批判等は不要です']
+const DEFAULT_MESSAGES = [
+  '段位戦配信につき、コメント前に概要欄をご一読ください👍',
+  '裏で先生に見ていただいてるので、打牌に関するアドバイスや批判等は不要です',
+]
 let botPhrases: BotPhrase[] = defaultPhrases()
 let nextPhraseId = 1
 
@@ -98,11 +101,18 @@ export const handlers = [
   http.put('*/bot-settings', async ({ request }) => {
     const body = (await request.json()) as { enabled: boolean }
     if (body.enabled && !botLive && !botReserved) {
-      return HttpResponse.json({ error: 'not live', message: '配信中ではありません' }, { status: 409 })
+      return HttpResponse.json(
+        { error: 'not live', message: '配信中ではありません' },
+        { status: 409 },
+      )
     }
     if (body.enabled && activeCount() === 0) {
       return HttpResponse.json(
-        { error: 'conflict', message: '使う一言が 0 件なので、定期投稿をオンにできません', code: 'conflict' },
+        {
+          error: 'conflict',
+          message: '使う一言が 0 件なので、定期投稿をオンにできません',
+          code: 'conflict',
+        },
         { status: 409 },
       )
     }
@@ -143,7 +153,9 @@ export const handlers = [
       return invalid('毎回使う一言は今回だけにできません。使わないにしてから今回を指定してください')
     }
     if (body.usage && body.usage !== 'off' && cur.usage === 'off' && activeCount() >= MAX_ACTIVE) {
-      return invalid(`使う一言は ${MAX_ACTIVE} 件までです。ほかの一言を使わないにしてから指定してください`)
+      return invalid(
+        `使う一言は ${MAX_ACTIVE} 件までです。ほかの一言を使わないにしてから指定してください`,
+      )
     }
     const next: BotPhrase = {
       ...cur,
@@ -168,7 +180,12 @@ const MAX_TEXT_RUNES = 200
 // 一言を登録する前の bot の初期の状態。backend がテンプレートの文言を一言の一覧へ移すときと同じく、
 // 最初から用意している文言 2 件を、毎回使う 20 分の一言にする
 function defaultPhrases(): BotPhrase[] {
-  return DEFAULT_MESSAGES.map((text, i) => ({ id: `d${i + 1}`, text, intervalMinutes: 20, usage: 'always' }))
+  return DEFAULT_MESSAGES.map((text, i) => ({
+    id: `d${i + 1}`,
+    text,
+    intervalMinutes: 20,
+    usage: 'always',
+  }))
 }
 
 function activeCount() {
@@ -183,12 +200,16 @@ function checkText(text: string): string | null {
 
 // 登録した一言は前後の空白を除いて保存しているので、そのまま比べる
 function checkSameText(text: string, selfId: string | null): string | null {
-  if (botPhrases.some((p) => p.id !== selfId && p.text === text)) return '同じ一言がすでに登録されています'
+  if (botPhrases.some((p) => p.id !== selfId && p.text === text))
+    return '同じ一言がすでに登録されています'
   return null
 }
 
 function invalid(message: string) {
-  return HttpResponse.json({ error: 'invalid_argument', message, code: 'invalid_argument' }, { status: 400 })
+  return HttpResponse.json(
+    { error: 'invalid_argument', message, code: 'invalid_argument' },
+    { status: 400 },
+  )
 }
 
 function botView() {
@@ -198,7 +219,10 @@ function botView() {
     reserved: botReserved,
     available: true,
     phrases: botPhrases,
-    noPostReason: activeCount() === 0 ? '使う一言が 0 件なので投稿しません。一言を毎回か今回にしてください' : '',
+    noPostReason:
+      activeCount() === 0
+        ? '使う一言が 0 件なので投稿しません。一言を毎回か今回にしてください'
+        : '',
   }
 }
 

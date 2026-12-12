@@ -2,7 +2,7 @@ import { renderHook, act } from '@testing-library/react'
 import { useHistory } from '../useHistory'
 import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { BackendError } from '../../utils/api'
-import type { HistorySummary, HistorySnapshot } from '../../utils/api'
+import type { HistorySummary, HistorySnapshot } from '../../domain/types'
 
 const mockGetHistorySnapshots = vi.fn()
 const mockGetHistorySnapshot = vi.fn()

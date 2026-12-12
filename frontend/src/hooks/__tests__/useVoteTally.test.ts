@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useVoteTally } from '../useVoteTally'
-import type { Comment } from '../../utils/api'
+import type { Comment } from '../../domain/types'
 
 const makeComment = (id: string, channelId: string, message: string): Comment => ({
   id,

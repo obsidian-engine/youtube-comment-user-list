@@ -1,7 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { describe, test, expect } from 'vitest'
 import { HistoryCommentSearch } from '../HistoryTab/HistoryCommentSearch'
-import type { Comment } from '../../utils/api'
+import type { Comment } from '../../domain/types'
 
 const comments: Comment[] = [
   {

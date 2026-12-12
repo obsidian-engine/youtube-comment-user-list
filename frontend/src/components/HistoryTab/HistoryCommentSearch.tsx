@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react'
-import type { Comment } from '../../utils/api'
+import type { Comment } from '../../domain/types'
 import { CommentList } from '../common/CommentList'
 
 interface HistoryCommentSearchProps {

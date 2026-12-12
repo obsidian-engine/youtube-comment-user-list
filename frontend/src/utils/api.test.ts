@@ -10,9 +10,9 @@ import {
   searchComments,
   BackendError,
   type StatusResponse,
-  type User,
   type ErrorResponse,
 } from './api'
+import type { User } from '../domain/types'
 
 describe('API functions', () => {
   beforeEach(() => {

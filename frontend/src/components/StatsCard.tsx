@@ -1,4 +1,4 @@
-import type { User } from '../utils/api'
+import type { User } from '../domain/types'
 
 interface StatsCardProps {
   users: User[]

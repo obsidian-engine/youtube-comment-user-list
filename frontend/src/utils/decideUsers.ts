@@ -1,5 +1,5 @@
 import { sortUsersStable } from './sortUsers'
-import type { User } from './api'
+import type { User } from '../domain/types'
 
 /**
  * server から取得した users と既存 users から表示用 list を決定する。

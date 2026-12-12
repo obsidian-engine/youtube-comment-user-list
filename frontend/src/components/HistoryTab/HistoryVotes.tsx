@@ -1,4 +1,4 @@
-import type { Comment } from '../../utils/api'
+import type { Comment } from '../../domain/types'
 import { useVoteTally } from '../../hooks/useVoteTally'
 import { MatchModeDescription } from '../MatchModeDescription'
 import { MatchModeToggle } from '../MatchModeToggle'

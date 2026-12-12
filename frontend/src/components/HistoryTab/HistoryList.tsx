@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react'
-import type { HistorySummary } from '../../utils/api'
+import type { HistorySummary } from '../../domain/types'
 import { formatSnapshotSavedAt } from '../../hooks/useAppState'
 import { TABLE_HEAD_STYLE } from '../../utils/styles'
 
@@ -218,11 +218,11 @@ export function HistoryList({ snapshots, loading, error, onSelect }: HistoryList
                       transition: 'background 0.15s',
                     }}
                     onMouseEnter={(e) => {
-                      (e.currentTarget as HTMLTableRowElement).style.background =
+                      ;(e.currentTarget as HTMLTableRowElement).style.background =
                         'rgba(0,95,120,0.06)'
                     }}
                     onMouseLeave={(e) => {
-                      (e.currentTarget as HTMLTableRowElement).style.background = rowBg
+                      ;(e.currentTarget as HTMLTableRowElement).style.background = rowBg
                     }}
                   >
                     <td
@@ -334,14 +334,14 @@ export function HistoryList({ snapshots, loading, error, onSelect }: HistoryList
                           transition: 'background 0.2s, color 0.2s, border-color 0.2s',
                         }}
                         onMouseEnter={(e) => {
-                          (e.currentTarget as HTMLButtonElement).style.background =
+                          ;(e.currentTarget as HTMLButtonElement).style.background =
                             'rgba(179,0,27,0.06)'
                           ;(e.currentTarget as HTMLButtonElement).style.color = 'var(--c-accent)'
                           ;(e.currentTarget as HTMLButtonElement).style.borderColor =
                             'var(--c-accent)'
                         }}
                         onMouseLeave={(e) => {
-                          (e.currentTarget as HTMLButtonElement).style.background = 'transparent'
+                          ;(e.currentTarget as HTMLButtonElement).style.background = 'transparent'
                           ;(e.currentTarget as HTMLButtonElement).style.color = 'var(--c-ink)'
                           ;(e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--c-ink)'
                         }}

@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef } from 'react'
-import { searchComments, type Comment } from '../utils/api'
+import { searchComments } from '../utils/api'
+import type { Comment } from '../domain/types'
 import { mapHttpError } from '../utils/mapHttpError'
 
 const KEYWORDS_KEY = 'comment-search-keywords'

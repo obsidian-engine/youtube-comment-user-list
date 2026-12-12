@@ -3,7 +3,7 @@ import { vi } from 'vitest'
 import { server } from '../mocks/setup'
 import { http, HttpResponse } from 'msw'
 import App from '../App.jsx'
-import type { User } from '../utils/api'
+import type { User } from '../domain/types'
 
 vi.mock('../hooks/useHistory', () => ({
   useHistory: () => ({

@@ -2,7 +2,7 @@ import { render, screen, fireEvent, act, within } from '@testing-library/react'
 import { vi, beforeEach, afterEach, describe, test, expect } from 'vitest'
 import { LiveNowTab } from '../LiveNowTab'
 import type { UseLiveNowReturn } from '../../hooks/useLiveNow'
-import type { LiveStream } from '../../utils/api'
+import type { LiveStream } from '../../domain/types'
 
 const mockLoad = vi.fn()
 
