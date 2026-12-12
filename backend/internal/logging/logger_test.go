@@ -41,7 +41,7 @@ func TestModuleLogger_Error(t *testing.T) {
 	}))
 
 	moduleLogger := NewModuleLogger("ERROR_MODULE", logger)
-	
+
 	// Error ログを実行
 	moduleLogger.Error("error occurred", "error_code", 500)
 
@@ -64,7 +64,7 @@ func TestModuleLogger_WithContext(t *testing.T) {
 	}))
 
 	moduleLogger := NewModuleLogger("CONTEXT_MODULE", logger)
-	
+
 	// コンテキスト付きでログを実行
 	type requestIDKey string
 	ctx := context.WithValue(context.Background(), requestIDKey("request_id"), "abc123")
@@ -93,7 +93,7 @@ func TestModuleLogger_LogLevels(t *testing.T) {
 			expected: "level=DEBUG",
 		},
 		{
-			name: "Info level", 
+			name: "Info level",
 			logFunc: func(ml ModuleLogger, msg string) {
 				ml.Info(msg)
 			},
