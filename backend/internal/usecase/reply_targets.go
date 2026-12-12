@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/domain"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/port"
 )
 
@@ -20,7 +21,7 @@ type ReplyTargets struct {
 }
 
 // List はフラグを設定した視聴者の一覧を返す。
-func (uc *ReplyTargets) List(ctx context.Context) ([]port.ReplyTarget, error) {
+func (uc *ReplyTargets) List(ctx context.Context) ([]domain.ReplyTarget, error) {
 	doc, _, err := uc.Store.Load(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("reply_targets_load: %w", err)
@@ -47,17 +48,17 @@ func (uc *ReplyTargets) setOnce(ctx context.Context, channelID string, enabled b
 		return fmt.Errorf("reply_targets_load: %w", err)
 	}
 
-	targets := make([]port.ReplyTarget, 0, len(doc.Targets)+1)
+	targets := make([]domain.ReplyTarget, 0, len(doc.Targets)+1)
 	for _, t := range doc.Targets {
 		if t.ChannelID != channelID {
 			targets = append(targets, t)
 		}
 	}
 	if enabled {
-		targets = append(targets, port.ReplyTarget{ChannelID: channelID, SetAt: uc.Clock.Now()})
+		targets = append(targets, domain.ReplyTarget{ChannelID: channelID, SetAt: uc.Clock.Now()})
 	}
 
-	if err := uc.Store.Save(ctx, port.ReplyTargetDoc{Targets: targets}, version); err != nil {
+	if err := uc.Store.Save(ctx, domain.ReplyTargetDoc{Targets: targets}, version); err != nil {
 		if errors.Is(err, port.ErrConflict) {
 			return err
 		}

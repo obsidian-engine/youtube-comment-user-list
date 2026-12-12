@@ -61,13 +61,13 @@ func NewReplyQueue(q ReplyQueue) *ReplyQueue {
 func (q *ReplyQueue) Enqueue(ctx context.Context, req ReplyRequest) {
 	state, err := q.State.Get(ctx)
 	if err != nil || state.VideoID != req.VideoID || state.LiveChatID == "" {
-		q.finish(ctx, req.VideoID, req.ChannelID, port.ReplyFailed, false, "video changed before enqueue")
+		q.finish(ctx, req.VideoID, req.ChannelID, domain.ReplyFailed, false, "video changed before enqueue")
 		return
 	}
 	select {
 	case q.ch <- queuedReply{ReplyRequest: req, LiveChatID: state.LiveChatID}:
 	default:
-		q.finish(ctx, req.VideoID, req.ChannelID, port.ReplyFailed, false, "queue is full")
+		q.finish(ctx, req.VideoID, req.ChannelID, domain.ReplyFailed, false, "queue is full")
 	}
 }
 
@@ -90,7 +90,7 @@ func (q *ReplyQueue) Run(ctx context.Context) {
 
 func (q *ReplyQueue) process(ctx context.Context, req queuedReply) {
 	if reason := q.skipReason(ctx, req); reason != "" {
-		q.finish(ctx, req.VideoID, req.ChannelID, port.ReplyFailed, false, reason)
+		q.finish(ctx, req.VideoID, req.ChannelID, domain.ReplyFailed, false, reason)
 		return
 	}
 
@@ -105,10 +105,10 @@ func (q *ReplyQueue) process(ctx context.Context, req queuedReply) {
 		err = q.Poster.PostMessage(ctx, req.LiveChatID, text)
 	}
 	if err != nil {
-		q.finish(ctx, req.VideoID, req.ChannelID, port.ReplyFailed, true, fmt.Sprintf("post failed: %v", err))
+		q.finish(ctx, req.VideoID, req.ChannelID, domain.ReplyFailed, true, fmt.Sprintf("post failed: %v", err))
 		return
 	}
-	q.finish(ctx, req.VideoID, req.ChannelID, port.ReplyDone, true, "")
+	q.finish(ctx, req.VideoID, req.ChannelID, domain.ReplyDone, true, "")
 }
 
 // skipReason は投稿しない理由を返す。投稿してよければ空文字を返す。
@@ -141,7 +141,7 @@ func (q *ReplyQueue) skipReason(ctx context.Context, req queuedReply) string {
 
 // finish は返信の記録を state にする。別の書き込みと重なったら最新の記録を読み込んで 1 回だけやり直す。
 // 保存できなかった記録は「投稿中」のまま残り、次の起動で失敗として扱われる。
-func (q *ReplyQueue) finish(ctx context.Context, videoID, channelID string, state port.ReplyState, sent bool, reason string) {
+func (q *ReplyQueue) finish(ctx context.Context, videoID, channelID string, state domain.ReplyState, sent bool, reason string) {
 	if reason != "" {
 		log.Printf("[AUTO_REPLY] %s -> %s on video %s: %s", channelID, state, videoID, reason)
 	} else {
@@ -156,14 +156,14 @@ func (q *ReplyQueue) finish(ctx context.Context, videoID, channelID string, stat
 	}
 }
 
-func (q *ReplyQueue) saveRecord(ctx context.Context, videoID, channelID string, state port.ReplyState, sent bool) error {
+func (q *ReplyQueue) saveRecord(ctx context.Context, videoID, channelID string, state domain.ReplyState, sent bool) error {
 	doc, version, err := q.Records.Load(ctx, videoID)
 	if err != nil {
 		return err
 	}
 	if doc.Records == nil {
-		doc.Records = map[string]port.ReplyRecord{}
+		doc.Records = map[string]domain.ReplyRecord{}
 	}
-	doc.Records[channelID] = port.ReplyRecord{State: state, At: q.Clock.Now(), Sent: sent}
+	doc.Records[channelID] = domain.ReplyRecord{State: state, At: q.Clock.Now(), Sent: sent}
 	return q.Records.Save(ctx, videoID, doc, version)
 }

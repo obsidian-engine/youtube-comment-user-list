@@ -44,7 +44,7 @@ func newQueueFixture(t *testing.T) *queueFixture {
 	if err := f.state.Set(ctx, domain.LiveState{Status: domain.StatusActive, VideoID: "v1", LiveChatID: "chat1"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.targets.Save(ctx, port.ReplyTargetDoc{Targets: []port.ReplyTarget{{ChannelID: "UCflag", SetAt: flagSetAt}}}, 0); err != nil {
+	if err := f.targets.Save(ctx, domain.ReplyTargetDoc{Targets: []domain.ReplyTarget{{ChannelID: "UCflag", SetAt: flagSetAt}}}, 0); err != nil {
 		t.Fatal(err)
 	}
 	f.q = NewReplyQueue(ReplyQueue{
@@ -58,7 +58,7 @@ func (f *queueFixture) req() queuedReply {
 	return queuedReply{ReplyRequest: ReplyRequest{VideoID: "v1", ChannelID: "UCflag", DisplayName: "Alice"}, LiveChatID: "chat1"}
 }
 
-func (f *queueFixture) record(t *testing.T, videoID string) port.ReplyRecord {
+func (f *queueFixture) record(t *testing.T, videoID string) domain.ReplyRecord {
 	t.Helper()
 	doc, _, _ := f.records.Load(context.Background(), videoID)
 	return doc.Records["UCflag"]
@@ -72,7 +72,7 @@ func TestReplyQueue_PostsChannelURL(t *testing.T) {
 	if len(f.poster.calls) != 1 || f.poster.calls[0] != want {
 		t.Fatalf("unexpected posts: %+v", f.poster.calls)
 	}
-	if r := f.record(t, "v1"); r.State != port.ReplyDone || !r.Sent {
+	if r := f.record(t, "v1"); r.State != domain.ReplyDone || !r.Sent {
 		t.Fatalf("expected done & sent, got %+v", r)
 	}
 }
@@ -89,11 +89,11 @@ func TestReplyQueue_SkipsWithoutPosting(t *testing.T) {
 			_ = f.state.Set(context.Background(), domain.NewWaitingState())
 		}},
 		{"待っている間にフラグを解除した", func(t *testing.T, f *queueFixture) {
-			_ = f.targets.Save(context.Background(), port.ReplyTargetDoc{}, 1)
+			_ = f.targets.Save(context.Background(), domain.ReplyTargetDoc{}, 1)
 		}},
 		{"1 日の上限に達している", func(t *testing.T, f *queueFixture) {
-			sent := port.ReplyRecord{State: port.ReplyDone, At: flagSetAt.Add(30 * time.Minute), Sent: true}
-			doc := port.ReplyRecordDoc{Records: map[string]port.ReplyRecord{"UCa": sent, "UCb": sent}}
+			sent := domain.ReplyRecord{State: domain.ReplyDone, At: flagSetAt.Add(30 * time.Minute), Sent: true}
+			doc := domain.ReplyRecordDoc{Records: map[string]domain.ReplyRecord{"UCa": sent, "UCb": sent}}
 			_ = f.records.Save(context.Background(), "v0", doc, 0)
 		}},
 	}
@@ -105,7 +105,7 @@ func TestReplyQueue_SkipsWithoutPosting(t *testing.T) {
 			if len(f.poster.calls) != 0 {
 				t.Fatalf("expected no post, got %+v", f.poster.calls)
 			}
-			if r := f.record(t, "v1"); r.State != port.ReplyFailed || r.Sent {
+			if r := f.record(t, "v1"); r.State != domain.ReplyFailed || r.Sent {
 				t.Fatalf("expected failed & not sent, got %+v", r)
 			}
 		})
@@ -119,7 +119,7 @@ func TestReplyQueue_RetriesOnceThenGivesUp(t *testing.T) {
 	if len(f.poster.calls) != 2 {
 		t.Fatalf("expected 2 attempts, got %d", len(f.poster.calls))
 	}
-	if r := f.record(t, "v1"); r.State != port.ReplyFailed || !r.Sent {
+	if r := f.record(t, "v1"); r.State != domain.ReplyFailed || !r.Sent {
 		t.Fatalf("expected failed & sent, got %+v", r)
 	}
 }
@@ -128,7 +128,7 @@ func TestReplyQueue_SucceedsOnRetry(t *testing.T) {
 	f := newQueueFixture(t)
 	f.poster.failTimes = 1
 	f.q.process(context.Background(), f.req())
-	if r := f.record(t, "v1"); r.State != port.ReplyDone {
+	if r := f.record(t, "v1"); r.State != domain.ReplyDone {
 		t.Fatalf("expected done after retry, got %+v", r)
 	}
 }
@@ -139,7 +139,7 @@ func TestReplyQueue_EnqueueFailsWhenVideoChanged(t *testing.T) {
 	if len(f.q.ch) != 0 {
 		t.Fatal("expected nothing queued")
 	}
-	if r := f.record(t, "old"); r.State != port.ReplyFailed {
+	if r := f.record(t, "old"); r.State != domain.ReplyFailed {
 		t.Fatalf("expected failed, got %+v", r)
 	}
 }

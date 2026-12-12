@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/domain"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/logging"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/port"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/usecase/snapshot"
@@ -89,7 +90,7 @@ func (a *AutoReply) markPosting(ctx context.Context, videoID, channelID string) 
 		return false, fmt.Errorf("reply_records_load: %w", err)
 	}
 	if doc.Records == nil {
-		doc.Records = map[string]port.ReplyRecord{}
+		doc.Records = map[string]domain.ReplyRecord{}
 	}
 
 	// 起動後に初めて読んだ動画では、前の backend が投稿中のまま止まった記録を失敗にする
@@ -99,8 +100,8 @@ func (a *AutoReply) markPosting(ctx context.Context, videoID, channelID string) 
 	firstLoad := !a.recovered[videoID]
 	if firstLoad {
 		for ch, r := range doc.Records {
-			if r.State == port.ReplyPosting {
-				r.State = port.ReplyFailed
+			if r.State == domain.ReplyPosting {
+				r.State = domain.ReplyFailed
 				doc.Records[ch] = r
 			}
 		}
@@ -116,7 +117,7 @@ func (a *AutoReply) markPosting(ctx context.Context, videoID, channelID string) 
 		return false, nil
 	}
 
-	doc.Records[channelID] = port.ReplyRecord{State: port.ReplyPosting, At: a.Clock.Now()}
+	doc.Records[channelID] = domain.ReplyRecord{State: domain.ReplyPosting, At: a.Clock.Now()}
 	if err := a.Records.Save(ctx, videoID, doc, version); err != nil {
 		if errors.Is(err, port.ErrConflict) {
 			return false, err
@@ -127,11 +128,11 @@ func (a *AutoReply) markPosting(ctx context.Context, videoID, channelID string) 
 	return true, nil
 }
 
-func findTarget(targets []port.ReplyTarget, channelID string) (port.ReplyTarget, bool) {
+func findTarget(targets []domain.ReplyTarget, channelID string) (domain.ReplyTarget, bool) {
 	for _, t := range targets {
 		if t.ChannelID == channelID {
 			return t, true
 		}
 	}
-	return port.ReplyTarget{}, false
+	return domain.ReplyTarget{}, false
 }

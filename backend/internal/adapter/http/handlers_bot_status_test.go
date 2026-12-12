@@ -9,7 +9,6 @@ import (
 
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/adapter/memory"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/domain"
-	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/port"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/usecase"
 )
 
@@ -33,7 +32,7 @@ func TestStatus_DoesNotPostRightAfterReservedLiveStarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := memory.NewBotSettingsStore()
-	reserved := port.BotSettings{Enabled: true, VideoID: "v1", EnabledAt: time.Date(2026, 12, 2, 9, 40, 0, 0, jst)}
+	reserved := domain.BotSettings{Enabled: true, VideoID: "v1", EnabledAt: time.Date(2026, 12, 2, 9, 40, 0, 0, jst)}
 	if err := store.Save(context.Background(), reserved, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -64,9 +63,9 @@ func TestStatus_BindsOncePhraseWhenReservedLiveStarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := memory.NewBotSettingsStore()
-	reserved := port.BotSettings{
+	reserved := domain.BotSettings{
 		Enabled: true, VideoID: "v1", EnabledAt: time.Date(2026, 12, 2, 9, 40, 0, 0, jst), PhrasesMigrated: true,
-		Phrases: []port.BotPhrase{{ID: "x", Text: "今回の一言", IntervalMinutes: 20, Usage: port.PhraseUsageOnce}},
+		Phrases: []domain.BotPhrase{{ID: "x", Text: "今回の一言", IntervalMinutes: 20, Usage: domain.PhraseUsageOnce}},
 	}
 	if err := store.Save(context.Background(), reserved, 0); err != nil {
 		t.Fatal(err)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/storage"
+	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/domain"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/port"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/iterator"
@@ -37,7 +38,7 @@ func (s *ReplyRecordStore) CountSentSince(ctx context.Context, since time.Time) 
 		if err != nil {
 			return 0, err
 		}
-		n += port.CountSent(doc, since)
+		n += domain.CountSent(doc, since)
 	}
 	return n, nil
 }
@@ -55,32 +56,32 @@ func NewReplyRecordStore(client *storage.Client, bucket string) *ReplyRecordStor
 	return &ReplyRecordStore{client: client, bucket: bucket}
 }
 
-func (s *ReplyRecordStore) Load(ctx context.Context, videoID string) (port.ReplyRecordDoc, int64, error) {
+func (s *ReplyRecordStore) Load(ctx context.Context, videoID string) (domain.ReplyRecordDoc, int64, error) {
 	objName := replyRecordPrefix + videoID + ".json"
 	rc, err := s.client.Bucket(s.bucket).Object(objName).NewReader(ctx)
 	if err != nil {
 		if errors.Is(err, storage.ErrObjectNotExist) {
-			return port.ReplyRecordDoc{Records: map[string]port.ReplyRecord{}}, 0, nil
+			return domain.ReplyRecordDoc{Records: map[string]domain.ReplyRecord{}}, 0, nil
 		}
-		return port.ReplyRecordDoc{}, 0, fmt.Errorf("gcs: open %s: %w", objName, err)
+		return domain.ReplyRecordDoc{}, 0, fmt.Errorf("gcs: open %s: %w", objName, err)
 	}
 	defer func() { _ = rc.Close() }()
 
 	data, err := io.ReadAll(rc)
 	if err != nil {
-		return port.ReplyRecordDoc{}, 0, fmt.Errorf("gcs: read %s: %w", objName, err)
+		return domain.ReplyRecordDoc{}, 0, fmt.Errorf("gcs: read %s: %w", objName, err)
 	}
-	var doc port.ReplyRecordDoc
+	var doc domain.ReplyRecordDoc
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return port.ReplyRecordDoc{}, 0, fmt.Errorf("gcs: unmarshal %s: %w", objName, err)
+		return domain.ReplyRecordDoc{}, 0, fmt.Errorf("gcs: unmarshal %s: %w", objName, err)
 	}
 	if doc.Records == nil {
-		doc.Records = map[string]port.ReplyRecord{}
+		doc.Records = map[string]domain.ReplyRecord{}
 	}
 	return doc, rc.Attrs.Generation, nil
 }
 
-func (s *ReplyRecordStore) Save(ctx context.Context, videoID string, doc port.ReplyRecordDoc, version int64) error {
+func (s *ReplyRecordStore) Save(ctx context.Context, videoID string, doc domain.ReplyRecordDoc, version int64) error {
 	objName := replyRecordPrefix + videoID + ".json"
 	data, err := json.Marshal(&doc)
 	if err != nil {

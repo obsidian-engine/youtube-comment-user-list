@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/adapter/memory"
+	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/domain"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/port"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/usecase/snapshot"
 )
@@ -29,7 +30,7 @@ var flagSetAt = time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
 func newAutoReplyFixture(t *testing.T) *autoReplyFixture {
 	t.Helper()
 	targets := memory.NewReplyTargetStore()
-	doc := port.ReplyTargetDoc{Targets: []port.ReplyTarget{{ChannelID: "UCflag", SetAt: flagSetAt}}}
+	doc := domain.ReplyTargetDoc{Targets: []domain.ReplyTarget{{ChannelID: "UCflag", SetAt: flagSetAt}}}
 	if err := targets.Save(context.Background(), doc, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +50,7 @@ func msgAt(channelID string, at time.Time) port.ChatMessage {
 	return port.ChatMessage{ID: channelID + at.String(), ChannelID: channelID, DisplayName: "Alice", PublishedAt: at}
 }
 
-func (f *autoReplyFixture) record(t *testing.T, videoID, channelID string) (port.ReplyRecord, bool) {
+func (f *autoReplyFixture) record(t *testing.T, videoID, channelID string) (domain.ReplyRecord, bool) {
 	t.Helper()
 	doc, _, err := f.records.Load(context.Background(), videoID)
 	if err != nil {
@@ -66,7 +67,7 @@ func TestAutoReply_PlansFlaggedFirstComment(t *testing.T) {
 	if len(f.queued) != 1 || f.queued[0].ChannelID != "UCflag" || f.queued[0].VideoID != "v1" {
 		t.Fatalf("expected one queued request, got %+v", f.queued)
 	}
-	if r, ok := f.record(t, "v1", "UCflag"); !ok || r.State != port.ReplyPosting {
+	if r, ok := f.record(t, "v1", "UCflag"); !ok || r.State != domain.ReplyPosting {
 		t.Fatalf("expected posting record, got %+v ok=%v", r, ok)
 	}
 }
@@ -146,14 +147,14 @@ func TestAutoReply_MarksPostingAsFailedAfterRestart(t *testing.T) {
 	if len(f.queued) != 1 {
 		t.Fatalf("expected no repost after restart, got %d requests", len(f.queued))
 	}
-	if r, _ := f.record(t, "v1", "UCflag"); r.State != port.ReplyFailed {
+	if r, _ := f.record(t, "v1", "UCflag"); r.State != domain.ReplyFailed {
 		t.Fatalf("expected failed record after restart, got %+v", r)
 	}
 }
 
 type failingRecordStore struct{ *memory.ReplyRecordStore }
 
-func (s *failingRecordStore) Save(context.Context, string, port.ReplyRecordDoc, int64) error {
+func (s *failingRecordStore) Save(context.Context, string, domain.ReplyRecordDoc, int64) error {
 	return context.DeadlineExceeded
 }
 

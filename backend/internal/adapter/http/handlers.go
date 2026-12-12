@@ -455,10 +455,10 @@ func NewRouter(h *Handlers, frontendOrigin string, apiKey string) stdhttp.Handle
 	r.Put("/bot-settings/phrases", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		collector := collectorFromRequest(r)
 		var req struct {
-			ID              string            `json:"id"`
-			Text            *string           `json:"text"`
-			IntervalMinutes *int              `json:"intervalMinutes"`
-			Usage           *port.PhraseUsage `json:"usage"`
+			ID              string              `json:"id"`
+			Text            *string             `json:"text"`
+			IntervalMinutes *int                `json:"intervalMinutes"`
+			Usage           *domain.PhraseUsage `json:"usage"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			renderBadRequestWithCollector(w, r, "Invalid JSON", collector)

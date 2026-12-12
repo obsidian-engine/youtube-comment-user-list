@@ -40,7 +40,7 @@ func newScheduleFixture(t *testing.T) *scheduleFixture {
 
 func (f *scheduleFixture) enable(t *testing.T) {
 	t.Helper()
-	s := port.BotSettings{Enabled: true, VideoID: "v1", EnabledAt: f.clock.Now()}
+	s := domain.BotSettings{Enabled: true, VideoID: "v1", EnabledAt: f.clock.Now()}
 	_, ver, _ := f.store.Load(context.Background())
 	if err := f.store.Save(context.Background(), s, ver); err != nil {
 		t.Fatal(err)
@@ -122,7 +122,7 @@ func TestScheduledPoster_DisablesWhenLiveEnds(t *testing.T) {
 func TestScheduledPoster_RechecksStoreBeforePosting(t *testing.T) {
 	f := newScheduleFixture(t)
 	_, ver, _ := f.store.Load(context.Background())
-	if err := f.store.Save(context.Background(), port.BotSettings{}, ver); err != nil {
+	if err := f.store.Save(context.Background(), domain.BotSettings{}, ver); err != nil {
 		t.Fatal(err)
 	}
 	f.tick(time.Date(2026, 12, 2, 10, 20, 0, 0, jst))
@@ -218,7 +218,7 @@ type botConflictOnceStore struct {
 	conflicted bool
 }
 
-func (s *botConflictOnceStore) Save(ctx context.Context, b port.BotSettings, ver int64) error {
+func (s *botConflictOnceStore) Save(ctx context.Context, b domain.BotSettings, ver int64) error {
 	if !s.conflicted {
 		s.conflicted = true
 		return port.ErrConflict
@@ -256,10 +256,10 @@ type flakyBotSettingsStore struct {
 	failLoad int
 }
 
-func (s *flakyBotSettingsStore) Load(ctx context.Context) (port.BotSettings, int64, error) {
+func (s *flakyBotSettingsStore) Load(ctx context.Context) (domain.BotSettings, int64, error) {
 	if s.failLoad > 0 {
 		s.failLoad--
-		return port.BotSettings{}, 0, errors.New("load failed")
+		return domain.BotSettings{}, 0, errors.New("load failed")
 	}
 	return s.BotSettingsStore.Load(ctx)
 }
@@ -267,7 +267,7 @@ func (s *flakyBotSettingsStore) Load(ctx context.Context) (port.BotSettings, int
 func TestScheduledPoster_ReloadsAfterLoadFailure(t *testing.T) {
 	mem := memory.NewBotSettingsStore()
 	enabledAt := time.Date(2026, 12, 2, 10, 5, 0, 0, jst)
-	if err := mem.Save(context.Background(), port.BotSettings{Enabled: true, VideoID: "v1", EnabledAt: enabledAt}, 0); err != nil {
+	if err := mem.Save(context.Background(), domain.BotSettings{Enabled: true, VideoID: "v1", EnabledAt: enabledAt}, 0); err != nil {
 		t.Fatal(err)
 	}
 	store := &flakyBotSettingsStore{BotSettingsStore: mem, failLoad: 1}
@@ -314,10 +314,10 @@ func TestLatestSlot_Intervals(t *testing.T) {
 // 一言の変更は、変更した後の最初の回から使う。回の途中で変えても、その回は変える前の文で終える。
 func TestScheduledPoster_RoundKeepsOldTextsAfterChange(t *testing.T) {
 	f := newScheduleFixture(t)
-	savePhrases(t, f, "", phrase("a", 20, port.PhraseUsageAlways, time.Time{}), phrase("b", 20, port.PhraseUsageAlways, time.Time{}))
+	savePhrases(t, f, "", phrase("a", 20, domain.PhraseUsageAlways, time.Time{}), phrase("b", 20, domain.PhraseUsageAlways, time.Time{}))
 	f.tick(time.Date(2026, 12, 2, 10, 20, 0, 0, jst)) // a を投稿して回を固定する
 	changed := time.Date(2026, 12, 2, 10, 20, 5, 0, jst)
-	savePhrases(t, f, "", phrase("a2", 20, port.PhraseUsageAlways, time.Time{}), phrase("c", 20, port.PhraseUsageOnce, changed))
+	savePhrases(t, f, "", phrase("a2", 20, domain.PhraseUsageAlways, time.Time{}), phrase("c", 20, domain.PhraseUsageOnce, changed))
 	f.tick(time.Date(2026, 12, 2, 10, 20, 10, 0, jst))
 	if got := f.poster.calls; len(got) != 2 || got[1] != "chat1|b" {
 		t.Fatalf("途中の回は変える前の文で終えていない: %v", got)
@@ -347,7 +347,7 @@ func TestScheduledPoster_SaveSkipsSlotsBeforeSavedAt(t *testing.T) {
 // 新しい回が来たら、前の回の未投稿の一言は投稿せず、先頭から始める。
 func TestScheduledPoster_NewRoundDropsRestOfPreviousRound(t *testing.T) {
 	f := newScheduleFixture(t)
-	savePhrases(t, f, "", phrase("a", 20, port.PhraseUsageAlways, time.Time{}), phrase("b", 20, port.PhraseUsageAlways, time.Time{}), phrase("c", 20, port.PhraseUsageAlways, time.Time{}))
+	savePhrases(t, f, "", phrase("a", 20, domain.PhraseUsageAlways, time.Time{}), phrase("b", 20, domain.PhraseUsageAlways, time.Time{}), phrase("c", 20, domain.PhraseUsageAlways, time.Time{}))
 	f.tick(time.Date(2026, 12, 2, 10, 20, 0, 0, jst)) // a
 	f.tick(time.Date(2026, 12, 2, 10, 40, 0, 0, jst)) // 新しい回: b と c を飛ばして a から
 	if got := f.poster.calls; !slices.Equal(got, []string{"chat1|a", "chat1|a"}) {
@@ -365,12 +365,12 @@ func saveConfig(t *testing.T, f *scheduleFixture, msgs []string, interval int, a
 	f.sp.Apply(cur)
 }
 
-func phrase(text string, interval int, usage port.PhraseUsage, changedAt time.Time) port.BotPhrase {
-	return port.BotPhrase{ID: text, Text: text, IntervalMinutes: interval, Usage: usage, ChangedAt: changedAt}
+func phrase(text string, interval int, usage domain.PhraseUsage, changedAt time.Time) domain.BotPhrase {
+	return domain.BotPhrase{ID: text, Text: text, IntervalMinutes: interval, Usage: usage, ChangedAt: changedAt}
 }
 
 // savePhrases は、オンオフを保ったまま移行済みの一言の一覧を保存し、画面からの操作と同じく投稿の処理の控えにも反映する。
-func savePhrases(t *testing.T, f *scheduleFixture, onceVideoID string, phrases ...port.BotPhrase) port.BotSettings {
+func savePhrases(t *testing.T, f *scheduleFixture, onceVideoID string, phrases ...domain.BotPhrase) domain.BotSettings {
 	t.Helper()
 	cur := saveOtherServer(t, f, onceVideoID, phrases...)
 	f.sp.Apply(cur)
@@ -378,7 +378,7 @@ func savePhrases(t *testing.T, f *scheduleFixture, onceVideoID string, phrases .
 }
 
 // saveOtherServer は、別のサーバの操作を再現し、保存先だけに一言の一覧を保存する。投稿の処理の控えには反映しない。
-func saveOtherServer(t *testing.T, f *scheduleFixture, onceVideoID string, phrases ...port.BotPhrase) port.BotSettings {
+func saveOtherServer(t *testing.T, f *scheduleFixture, onceVideoID string, phrases ...domain.BotPhrase) domain.BotSettings {
 	t.Helper()
 	cur, ver, _ := f.store.Load(context.Background())
 	cur.PhrasesMigrated, cur.Phrases, cur.OnceVideoID = true, phrases, onceVideoID
@@ -397,7 +397,7 @@ func (f *scheduleFixture) tickEvery(at time.Time, n int) {
 
 func TestScheduledPoster_PostsEachPhraseAtItsInterval(t *testing.T) {
 	f := newScheduleFixture(t)
-	savePhrases(t, f, "", phrase("A", 20, port.PhraseUsageAlways, time.Time{}), phrase("B", 60, port.PhraseUsageAlways, time.Time{}), phrase("C", 90, port.PhraseUsageAlways, time.Time{}))
+	savePhrases(t, f, "", phrase("A", 20, domain.PhraseUsageAlways, time.Time{}), phrase("B", 60, domain.PhraseUsageAlways, time.Time{}), phrase("C", 90, domain.PhraseUsageAlways, time.Time{}))
 	at := func(h, m int) time.Time { return time.Date(2026, 12, 2, h, m, 0, 0, jst) }
 	cases := []struct {
 		at   time.Time
@@ -427,10 +427,10 @@ func TestScheduledPoster_PostsEachPhraseAtItsInterval(t *testing.T) {
 func TestScheduledPoster_PostsAlwaysAndBoundOncePhrases(t *testing.T) {
 	f := newScheduleFixture(t)
 	savePhrases(t, f, "v1",
-		phrase("once1", 20, port.PhraseUsageOnce, time.Time{}),
-		phrase("always", 20, port.PhraseUsageAlways, time.Time{}),
-		phrase("off", 20, port.PhraseUsageOff, time.Time{}),
-		phrase("once2", 20, port.PhraseUsageOnce, time.Time{}),
+		phrase("once1", 20, domain.PhraseUsageOnce, time.Time{}),
+		phrase("always", 20, domain.PhraseUsageAlways, time.Time{}),
+		phrase("off", 20, domain.PhraseUsageOff, time.Time{}),
+		phrase("once2", 20, domain.PhraseUsageOnce, time.Time{}),
 	)
 	f.tickEvery(time.Date(2026, 12, 2, 10, 20, 0, 0, jst), 5)
 	if got := f.poster.calls; !slices.Equal(got, []string{"chat1|once1", "chat1|always", "chat1|once2"}) {
@@ -441,10 +441,10 @@ func TestScheduledPoster_PostsAlwaysAndBoundOncePhrases(t *testing.T) {
 // 配信の途中で今回にした一言は、変えた時刻より後の区切りから投稿する。ほかの一言の回は変わらない。
 func TestScheduledPoster_PhraseChangedMidLiveWaitsForNextSlot(t *testing.T) {
 	f := newScheduleFixture(t)
-	a, b := phrase("A", 20, port.PhraseUsageAlways, time.Time{}), phrase("B", 120, port.PhraseUsageAlways, time.Time{})
+	a, b := phrase("A", 20, domain.PhraseUsageAlways, time.Time{}), phrase("B", 120, domain.PhraseUsageAlways, time.Time{})
 	savePhrases(t, f, "v1", a, b)
 	f.tick(time.Date(2026, 12, 2, 11, 59, 0, 0, jst)) // 11:40 の回の A
-	savePhrases(t, f, "v1", a, b, phrase("C", 20, port.PhraseUsageOnce, time.Date(2026, 12, 2, 12, 0, 30, 0, jst)))
+	savePhrases(t, f, "v1", a, b, phrase("C", 20, domain.PhraseUsageOnce, time.Date(2026, 12, 2, 12, 0, 30, 0, jst)))
 	f.tickEvery(time.Date(2026, 12, 2, 12, 0, 40, 0, jst), 4)
 	if got := f.poster.calls[1:]; !slices.Equal(got, []string{"chat1|A", "chat1|B"}) {
 		t.Fatalf("12:00 の回 = %v, want A と B", got)
@@ -458,9 +458,9 @@ func TestScheduledPoster_PhraseChangedMidLiveWaitsForNextSlot(t *testing.T) {
 // 間隔を変えた一言は、変えた時刻より後の、新しい間隔の区切りから投稿する。
 func TestScheduledPoster_IntervalChangeWaitsForNewInterval(t *testing.T) {
 	f := newScheduleFixture(t)
-	savePhrases(t, f, "", phrase("A", 20, port.PhraseUsageAlways, time.Time{}))
+	savePhrases(t, f, "", phrase("A", 20, domain.PhraseUsageAlways, time.Time{}))
 	f.tick(time.Date(2026, 12, 2, 12, 0, 0, 0, jst))
-	savePhrases(t, f, "", phrase("A", 60, port.PhraseUsageAlways, time.Date(2026, 12, 2, 12, 5, 0, 0, jst)))
+	savePhrases(t, f, "", phrase("A", 60, domain.PhraseUsageAlways, time.Date(2026, 12, 2, 12, 5, 0, 0, jst)))
 	f.tick(time.Date(2026, 12, 2, 12, 20, 0, 0, jst))
 	f.tick(time.Date(2026, 12, 2, 12, 40, 0, 0, jst))
 	if len(f.poster.calls) != 1 {
@@ -475,9 +475,9 @@ func TestScheduledPoster_IntervalChangeWaitsForNewInterval(t *testing.T) {
 // 別のサーバで一言を毎回にすると、控えの使う一言が 0 件でも、次の 10 分の区切りで読み直して投稿を再開する。
 func TestScheduledPoster_RereadsStoreEveryTenMinutes(t *testing.T) {
 	f := newScheduleFixture(t)
-	savePhrases(t, f, "", phrase("A", 20, port.PhraseUsageOff, time.Time{}))
+	savePhrases(t, f, "", phrase("A", 20, domain.PhraseUsageOff, time.Time{}))
 	f.tick(time.Date(2026, 12, 2, 10, 9, 0, 0, jst))
-	saveOtherServer(t, f, "", phrase("A", 20, port.PhraseUsageAlways, time.Date(2026, 12, 2, 10, 9, 30, 0, jst)))
+	saveOtherServer(t, f, "", phrase("A", 20, domain.PhraseUsageAlways, time.Date(2026, 12, 2, 10, 9, 30, 0, jst)))
 	f.tick(time.Date(2026, 12, 2, 10, 20, 0, 0, jst))
 	if got := f.poster.calls; len(got) != 1 || got[0] != "chat1|A" {
 		t.Fatalf("別のサーバで毎回にした一言を投稿しなかった: %v", got)
@@ -490,7 +490,7 @@ func TestScheduledPoster_NoPostWithoutActivePhrases(t *testing.T) {
 	saveConfig(t, f, []string{"古い文言"}, 20, time.Time{})
 	savePhrases(t, f, "")
 	f.tick(time.Date(2026, 12, 2, 10, 20, 0, 0, jst))
-	savePhrases(t, f, "", phrase("A", 20, port.PhraseUsageOff, time.Time{}))
+	savePhrases(t, f, "", phrase("A", 20, domain.PhraseUsageOff, time.Time{}))
 	f.tick(time.Date(2026, 12, 2, 10, 40, 0, 0, jst))
 	if len(f.poster.calls) != 0 {
 		t.Fatalf("使う一言が 0 件なのに投稿した: %v", f.poster.calls)
@@ -500,7 +500,7 @@ func TestScheduledPoster_NoPostWithoutActivePhrases(t *testing.T) {
 // 使う一言を削除すると、次の回からその一言を投稿しない。
 func TestScheduledPoster_DeletedPhraseLeavesNextRound(t *testing.T) {
 	f := newScheduleFixture(t)
-	a, b := phrase("a", 20, port.PhraseUsageAlways, time.Time{}), phrase("b", 20, port.PhraseUsageAlways, time.Time{})
+	a, b := phrase("a", 20, domain.PhraseUsageAlways, time.Time{}), phrase("b", 20, domain.PhraseUsageAlways, time.Time{})
 	savePhrases(t, f, "", a, b)
 	f.tickEvery(time.Date(2026, 12, 2, 10, 20, 0, 0, jst), 2)
 	savePhrases(t, f, "", a)
@@ -516,7 +516,7 @@ type failSaveStore struct {
 	failSave bool
 }
 
-func (s *failSaveStore) Save(ctx context.Context, b port.BotSettings, ver int64) error {
+func (s *failSaveStore) Save(ctx context.Context, b domain.BotSettings, ver int64) error {
 	if s.failSave {
 		return errors.New("save failed")
 	}
@@ -526,9 +526,9 @@ func (s *failSaveStore) Save(ctx context.Context, b port.BotSettings, ver int64)
 // 予約中に今回にした一言は紐付けないまま残り、配信が始まると紐付けを保存して、開始の後の最初の区切りから投稿する。
 func TestScheduledPoster_BindsOncePhraseWhenLiveStarts(t *testing.T) {
 	f := newReservedFixture(t)
-	savePhrases(t, f, "", phrase("X", 20, port.PhraseUsageOnce, time.Time{}))
+	savePhrases(t, f, "", phrase("X", 20, domain.PhraseUsageOnce, time.Time{}))
 	f.tick(time.Date(2026, 12, 2, 9, 50, 0, 0, jst))
-	if s, _, _ := f.store.Load(context.Background()); s.OnceVideoID != "" || s.Phrases[0].Usage != port.PhraseUsageOnce {
+	if s, _, _ := f.store.Load(context.Background()); s.OnceVideoID != "" || s.Phrases[0].Usage != domain.PhraseUsageOnce {
 		t.Fatalf("予約中に紐付けたか解除した: %+v", s)
 	}
 	started := time.Date(2026, 12, 2, 10, 2, 0, 0, jst)
@@ -546,12 +546,12 @@ func TestScheduledPoster_BindsOncePhraseWhenLiveStarts(t *testing.T) {
 // 予約中に今回にした一言は、別の配信の予約に作り直しても使わないにならず、その配信が始まると紐付いて投稿される。
 func TestScheduledPoster_KeepsOncePhraseWhenReservationChanges(t *testing.T) {
 	f := newReservedFixture(t)
-	savePhrases(t, f, "", phrase("X", 20, port.PhraseUsageOnce, time.Time{}))
+	savePhrases(t, f, "", phrase("X", 20, domain.PhraseUsageOnce, time.Time{}))
 	f.tick(time.Date(2026, 12, 2, 9, 50, 0, 0, jst))
 	f.live = domain.LiveState{Status: domain.StatusReserved, VideoID: "v2", LiveChatID: "chat2"}
 	f.tick(time.Date(2026, 12, 2, 9, 55, 0, 0, jst))
 	cur, ver, _ := f.store.Load(context.Background())
-	if cur.OnceVideoID != "" || cur.Phrases[0].Usage != port.PhraseUsageOnce {
+	if cur.OnceVideoID != "" || cur.Phrases[0].Usage != domain.PhraseUsageOnce {
 		t.Fatalf("予約の作り直しで紐付けたか解除した: %+v", cur)
 	}
 	// 予約の作り直しで bot はオフになるので、新しい予約でオンにし直す。
@@ -575,7 +575,7 @@ func TestScheduledPoster_KeepsOncePhraseWhenReservationChanges(t *testing.T) {
 // 紐付けの保存に失敗しても、その読み込みでは今の配信に紐付けたものとして投稿し、次の /status で保存をやり直す。
 func TestScheduledPoster_PostsOncePhraseWhenBindingSaveFails(t *testing.T) {
 	f := newReservedFixture(t)
-	savePhrases(t, f, "", phrase("X", 20, port.PhraseUsageOnce, time.Time{}), phrase("Y", 20, port.PhraseUsageAlways, time.Time{}))
+	savePhrases(t, f, "", phrase("X", 20, domain.PhraseUsageOnce, time.Time{}), phrase("Y", 20, domain.PhraseUsageAlways, time.Time{}))
 	store := &failSaveStore{BotSettingsStore: f.store, failSave: true}
 	f.sp.Store = store
 	started := time.Date(2026, 12, 2, 10, 2, 0, 0, jst)
@@ -595,7 +595,7 @@ func TestScheduledPoster_PostsOncePhraseWhenBindingSaveFails(t *testing.T) {
 // 解除の保存に失敗して紐付けが前の配信のまま残っても、別の配信では前の配信の今回の一言を投稿しない。
 func TestScheduledPoster_SkipsPreviousLivesOncePhraseWhenReleaseFails(t *testing.T) {
 	f := newScheduleFixture(t)
-	saveOtherServer(t, f, "v0", phrase("X", 20, port.PhraseUsageOnce, time.Time{}), phrase("Y", 20, port.PhraseUsageAlways, time.Time{}))
+	saveOtherServer(t, f, "v0", phrase("X", 20, domain.PhraseUsageOnce, time.Time{}), phrase("Y", 20, domain.PhraseUsageAlways, time.Time{}))
 	// サーバの作り直しを再現し、配信の状態を初めて知った読み込みで、前の配信の紐付けを解除する保存を失敗させる。
 	f.sp = &ScheduledPoster{Store: &failSaveStore{BotSettingsStore: f.store, failSave: true}, Poster: NewPacedPoster(f.poster, f.clock, PostSpacing), Clock: f.clock}
 	f.tick(time.Date(2026, 12, 2, 10, 15, 0, 0, jst))
@@ -608,11 +608,11 @@ func TestScheduledPoster_SkipsPreviousLivesOncePhraseWhenReleaseFails(t *testing
 // 配信が終わると、投稿の処理はオフと今回の一言の解除を保存する。毎回の一言と間隔は変えない。
 func TestScheduledPoster_ReleasesOncePhrasesWhenLiveEnds(t *testing.T) {
 	f := newScheduleFixture(t)
-	savePhrases(t, f, "v1", phrase("X", 20, port.PhraseUsageOnce, time.Time{}), phrase("Y", 60, port.PhraseUsageAlways, time.Time{}))
+	savePhrases(t, f, "v1", phrase("X", 20, domain.PhraseUsageOnce, time.Time{}), phrase("Y", 60, domain.PhraseUsageAlways, time.Time{}))
 	f.live = domain.LiveState{Status: domain.StatusWaiting, VideoID: "v1"}
 	f.tick(time.Date(2026, 12, 2, 10, 30, 0, 0, jst))
 	s, _, _ := f.store.Load(context.Background())
-	if s.Enabled || s.OnceVideoID != "" || s.Phrases[0].Usage != port.PhraseUsageOff || s.Phrases[1].Usage != port.PhraseUsageAlways || s.Phrases[1].IntervalMinutes != 60 {
+	if s.Enabled || s.OnceVideoID != "" || s.Phrases[0].Usage != domain.PhraseUsageOff || s.Phrases[1].Usage != domain.PhraseUsageAlways || s.Phrases[1].IntervalMinutes != 60 {
 		t.Fatalf("保存先 = %+v", s)
 	}
 }
@@ -690,7 +690,7 @@ func TestScheduledPoster_ReservedKeepsOnAfterRestart(t *testing.T) {
 // 保存先を直接書き換えて間隔が 0 になった一言は、0 による割り算を起こさず、投稿にも使わない。
 func TestScheduledPoster_SkipsPhraseWithInvalidInterval(t *testing.T) {
 	f := newScheduleFixture(t)
-	savePhrases(t, f, "", phrase("X", 0, port.PhraseUsageAlways, time.Time{}), phrase("Y", 20, port.PhraseUsageAlways, time.Time{}))
+	savePhrases(t, f, "", phrase("X", 0, domain.PhraseUsageAlways, time.Time{}), phrase("Y", 20, domain.PhraseUsageAlways, time.Time{}))
 	f.tick(time.Date(2026, 12, 2, 10, 20, 0, 0, jst))
 	if got := f.poster.calls; !slices.Equal(got, []string{"chat1|Y"}) {
 		t.Fatalf("calls = %v, want Y だけ", got)

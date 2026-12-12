@@ -10,7 +10,6 @@ import (
 
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/adapter/memory"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/domain"
-	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/port"
 	"github.com/obsidian-engine/youtube-comment-user-list/backend/internal/usecase"
 )
 
@@ -69,7 +68,7 @@ func TestBotSettings_PutWithoutEnabledReturns400(t *testing.T) {
 
 func TestBotSettings_GetReturnsStoredValue(t *testing.T) {
 	router, store := newBotSettingsRouter(t, domain.LiveState{Status: domain.StatusActive, VideoID: "v1"})
-	if err := store.Save(context.Background(), port.BotSettings{Enabled: true, VideoID: "v1"}, 0); err != nil {
+	if err := store.Save(context.Background(), domain.BotSettings{Enabled: true, VideoID: "v1"}, 0); err != nil {
 		t.Fatal(err)
 	}
 	get := httptest.NewRecorder()
@@ -98,7 +97,7 @@ func TestBotSettings_PhraseEndpoints(t *testing.T) {
 		t.Fatalf("登録の status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	added := out.Phrases[len(out.Phrases)-1]
-	if added.Text != "新しい一言" || added.Usage != port.PhraseUsageOff {
+	if added.Text != "新しい一言" || added.Usage != domain.PhraseUsageOff {
 		t.Fatalf("登録した一言 = %+v", added)
 	}
 	if rec, _ := sendBotPhrase(router, http.MethodPost, "/bot-settings/phrases", `{"text":" "}`); rec.Code != http.StatusBadRequest {
@@ -106,7 +105,7 @@ func TestBotSettings_PhraseEndpoints(t *testing.T) {
 	}
 
 	rec, out = sendBotPhrase(router, http.MethodPut, "/bot-settings/phrases", `{"id":"`+added.ID+`","intervalMinutes":90,"usage":"once"}`)
-	if rec.Code != http.StatusOK || out.Phrases[len(out.Phrases)-1].IntervalMinutes != 90 || out.Phrases[len(out.Phrases)-1].Usage != port.PhraseUsageOnce {
+	if rec.Code != http.StatusOK || out.Phrases[len(out.Phrases)-1].IntervalMinutes != 90 || out.Phrases[len(out.Phrases)-1].Usage != domain.PhraseUsageOnce {
 		t.Fatalf("変更の status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	if rec, _ := sendBotPhrase(router, http.MethodPut, "/bot-settings/phrases", `{"id":"`+added.ID+`"}`); rec.Code != http.StatusBadRequest {
@@ -142,7 +141,7 @@ func TestBotSettings_RemovedEndpoints(t *testing.T) {
 
 func TestBotSettings_PutOnWithoutActivePhrasesReturns409(t *testing.T) {
 	router, store := newBotSettingsRouter(t, domain.LiveState{Status: domain.StatusActive, VideoID: "v1"})
-	off := port.BotSettings{PhrasesMigrated: true, Phrases: []port.BotPhrase{{ID: "a", Text: "a", IntervalMinutes: 20, Usage: port.PhraseUsageOff}}}
+	off := domain.BotSettings{PhrasesMigrated: true, Phrases: []domain.BotPhrase{{ID: "a", Text: "a", IntervalMinutes: 20, Usage: domain.PhraseUsageOff}}}
 	if err := store.Save(context.Background(), off, 0); err != nil {
 		t.Fatal(err)
 	}

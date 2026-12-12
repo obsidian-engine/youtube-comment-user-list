@@ -51,16 +51,16 @@ func (f *liveNowYouTube) GetUploadedVideos(_ context.Context, videoIDs []string)
 // loadFailingStore はフラグの一覧の読み込みだけを失敗させる代役。
 type loadFailingStore struct{ port.ReplyTargetStore }
 
-func (s *loadFailingStore) Load(context.Context) (port.ReplyTargetDoc, int64, error) {
-	return port.ReplyTargetDoc{}, 0, errors.New("gcs unavailable")
+func (s *loadFailingStore) Load(context.Context) (domain.ReplyTargetDoc, int64, error) {
+	return domain.ReplyTargetDoc{}, 0, errors.New("gcs unavailable")
 }
 
 func newLiveNowRouter(t *testing.T, yt *liveNowYouTube, channelIDs ...string) http.Handler {
 	t.Helper()
 	store := memory.NewReplyTargetStore()
-	doc := port.ReplyTargetDoc{}
+	doc := domain.ReplyTargetDoc{}
 	for _, id := range channelIDs {
-		doc.Targets = append(doc.Targets, port.ReplyTarget{ChannelID: id})
+		doc.Targets = append(doc.Targets, domain.ReplyTarget{ChannelID: id})
 	}
 	if err := store.Save(context.Background(), doc, 0); err != nil {
 		t.Fatal(err)

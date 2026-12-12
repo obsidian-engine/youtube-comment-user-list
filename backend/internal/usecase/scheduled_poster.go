@@ -34,7 +34,7 @@ type ScheduledPoster struct {
 	initialized bool
 	lastStatus  domain.Status
 	lastVideoID string
-	settings    port.BotSettings
+	settings    domain.BotSettings
 	progress    map[string]*slotProgress
 	checkedAt   time.Time // 回の判定のために保存先を最後に読み直した 10 分の区切り
 }
@@ -52,7 +52,7 @@ type postRound struct {
 }
 
 // scheduleMessages は設定の文言を返す。保存していないときは既定の文言を返す。
-func scheduleMessages(s port.BotSettings) []string {
+func scheduleMessages(s domain.BotSettings) []string {
 	if len(s.Messages) == 0 {
 		return []string{ScheduledMessageA, ScheduledMessageB}
 	}
@@ -60,7 +60,7 @@ func scheduleMessages(s port.BotSettings) []string {
 }
 
 // scheduleInterval は設定の間隔 (分) を返す。保存していないときは既定の間隔を返す。
-func scheduleInterval(s port.BotSettings) int {
+func scheduleInterval(s domain.BotSettings) int {
 	if s.IntervalMinutes == 0 {
 		return ScheduledIntervalMinutes
 	}
@@ -71,11 +71,11 @@ func scheduleInterval(s port.BotSettings) int {
 const settingsCheckMinutes = 10
 
 // isPostingPhrase は、一言を今の配信の投稿に使うかを返す。今回の一言は、今の配信に紐付けたときだけ使う。
-func isPostingPhrase(s port.BotSettings, ph port.BotPhrase, st domain.LiveState) bool {
+func isPostingPhrase(s domain.BotSettings, ph domain.BotPhrase, st domain.LiveState) bool {
 	switch ph.Usage {
-	case port.PhraseUsageAlways:
+	case domain.PhraseUsageAlways:
 		return true
-	case port.PhraseUsageOnce:
+	case domain.PhraseUsageOnce:
 		return s.OnceVideoID != "" && s.OnceVideoID == st.VideoID
 	}
 	return false
@@ -85,7 +85,7 @@ func isPostingPhrase(s port.BotSettings, ph port.BotPhrase, st domain.LiveState)
 // 回は、投稿に使う一言ごとの最新の区切りのうち最も遅い時刻で、文はその時刻が区切りに当たる一言を一覧の並び順に並べる。
 // 一言ごとの区切りは、オンにした時刻・配信が始まった時刻・その一言を変えた時刻のうち最も遅い時刻より後だけを使う。
 // 予約中にオンにしたときは、配信の開始の直後に投稿せず、開始の後の最初の区切りから投稿する。
-func latestRound(s port.BotSettings, st domain.LiveState, now time.Time) (time.Time, []string) {
+func latestRound(s domain.BotSettings, st domain.LiveState, now time.Time) (time.Time, []string) {
 	s = migratePhrases(s)
 	base := s.EnabledAt
 	if st.StartedAt.After(base) {
@@ -118,7 +118,7 @@ func latestRound(s port.BotSettings, st domain.LiveState, now time.Time) (time.T
 const scheduledPostTimeout = 10 * time.Second
 
 // Apply は画面から保存した設定を反映する。
-func (p *ScheduledPoster) Apply(s port.BotSettings) {
+func (p *ScheduledPoster) Apply(s domain.BotSettings) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.settings = s
@@ -242,14 +242,14 @@ func (p *ScheduledPoster) reload(ctx context.Context, st domain.LiveState, now t
 // syncWithLive は保存先を読み、今の配信に合わせた記録を返す。今回の一言の紐付けと解除、自動のオフが必要なら保存する。
 // 別のサーバの保存と重なって ErrConflict になったときは、読み直して 1 回だけやり直す。
 // 保存に失敗しても、合わせた記録と saved=false を返す。前の配信の今回の一言を、保存の成否と関係なく投稿しないため。
-func (p *ScheduledPoster) syncWithLive(ctx context.Context, st domain.LiveState) (s port.BotSettings, saved bool, err error) {
+func (p *ScheduledPoster) syncWithLive(ctx context.Context, st domain.LiveState) (s domain.BotSettings, saved bool, err error) {
 	for range 2 {
-		var raw, next port.BotSettings
+		var raw, next domain.BotSettings
 		var ver int64
 		var changed bool
 		raw, ver, err = p.Store.Load(ctx)
 		if err != nil {
-			return port.BotSettings{}, false, err
+			return domain.BotSettings{}, false, err
 		}
 		s, next, changed = syncForPoster(raw, st)
 		if !changed {
@@ -268,10 +268,10 @@ func (p *ScheduledPoster) syncWithLive(ctx context.Context, st domain.LiveState)
 }
 
 // loadSynced は保存先を読み、今の配信に合わせた記録を返す。保存はしない。
-func (p *ScheduledPoster) loadSynced(ctx context.Context, st domain.LiveState) (port.BotSettings, error) {
+func (p *ScheduledPoster) loadSynced(ctx context.Context, st domain.LiveState) (domain.BotSettings, error) {
 	raw, _, err := p.Store.Load(ctx)
 	if err != nil {
-		return port.BotSettings{}, err
+		return domain.BotSettings{}, err
 	}
 	s, _, _ := syncForPoster(raw, st)
 	return s, nil
@@ -279,7 +279,7 @@ func (p *ScheduledPoster) loadSynced(ctx context.Context, st domain.LiveState) (
 
 // syncForPoster は、読んだ記録 raw から、投稿に使う記録 s と、保存し直す記録 next と、保存し直す必要があるかを返す。
 // オンの対象が今の配信でも予約中の配信でもなければ、s と next をオフにする。
-func syncForPoster(raw port.BotSettings, st domain.LiveState) (s, next port.BotSettings, changed bool) {
+func syncForPoster(raw domain.BotSettings, st domain.LiveState) (s, next domain.BotSettings, changed bool) {
 	s, changed = syncOncePhrases(migratePhrases(raw), st)
 	next = s
 	if !raw.PhrasesMigrated {
@@ -294,22 +294,22 @@ func syncForPoster(raw port.BotSettings, st domain.LiveState) (s, next port.BotS
 
 // sameOnOff は 2 つの設定のオンオフの項目が同じかを返す。GCS から読み戻した時刻は location を持たないので、時刻は Equal で比べる。
 // 一言は比べない。変わっていても、投稿の途中の回は固定した文で進み、次の回から新しい内容を使う。
-func sameOnOff(a, b port.BotSettings) bool {
+func sameOnOff(a, b domain.BotSettings) bool {
 	return a.Enabled == b.Enabled && a.VideoID == b.VideoID && a.EnabledAt.Equal(b.EnabledAt)
 }
 
 // isBotTarget は、保存先がオンで、対象の配信が今の配信中の配信かを返す。投稿の可否はこの判定で決める。
-func isBotTarget(s port.BotSettings, st domain.LiveState) bool {
+func isBotTarget(s domain.BotSettings, st domain.LiveState) bool {
 	return s.Enabled && st.Status == domain.StatusActive && s.VideoID != "" && s.VideoID == st.VideoID
 }
 
 // isBotReserved は、保存先がオンで、対象の配信が今予約中の配信かを返す。予約中は投稿せず、配信が始まると isBotTarget が真になる。
-func isBotReserved(s port.BotSettings, st domain.LiveState) bool {
+func isBotReserved(s domain.BotSettings, st domain.LiveState) bool {
 	return s.Enabled && st.Status == domain.StatusReserved && s.VideoID != "" && s.VideoID == st.VideoID
 }
 
 // ensureProgress は (配信, オンにした時刻) の組の記録を返す。記録が無いときは done を初期値にして作る。
-func (p *ScheduledPoster) ensureProgress(s port.BotSettings, done time.Time) *slotProgress {
+func (p *ScheduledPoster) ensureProgress(s domain.BotSettings, done time.Time) *slotProgress {
 	if p.progress == nil {
 		p.progress = map[string]*slotProgress{}
 	}
