@@ -72,7 +72,7 @@ func (u *BotSettingsUsecase) Set(ctx context.Context, enabled bool) (BotSettings
 			return cur.Off(), nil
 		}
 		// 解除する前の一覧で件数を集計すると、前の配信の今回の一言も使う一言に含め、何も投稿しない状態でオンにできるので、解除した後の一覧で集計する。
-		if countActivePhrases(cur.Phrases) == 0 {
+		if domain.CountActivePhrases(cur.Phrases) == 0 {
 			return domain.BotSettings{}, &domain.APIError{Code: domain.ErrCodeConflict, Message: "使う一言が 0 件なので、定期投稿をオンにできません"}
 		}
 		cur.Enabled, cur.VideoID, cur.EnabledAt = true, st.VideoID, u.Clock.Now()
@@ -243,7 +243,7 @@ func (u *BotSettingsUsecase) update(ctx context.Context, change func(domain.BotS
 
 func (u *BotSettingsUsecase) view(s domain.BotSettings, st domain.LiveState) BotSettingsView {
 	return BotSettingsView{
-		Enabled:         isBotTarget(s, st) || isBotReserved(s, st),
+		Enabled:         s.IsTarget(st) || s.IsReserved(st),
 		Live:            st.Status == domain.StatusActive,
 		Reserved:        st.Status == domain.StatusReserved,
 		Available:       u.Scheduler != nil,
@@ -257,7 +257,7 @@ func (u *BotSettingsUsecase) view(s domain.BotSettings, st domain.LiveState) Bot
 
 // noPostReason は、使う一言が 0 件なら投稿しない理由を返す。それ以外は空を返す。
 func noPostReason(s domain.BotSettings) string {
-	if countActivePhrases(s.Phrases) == 0 {
+	if !s.HasActivePhrase() {
 		return "使う一言が 0 件なので投稿しません。一言を毎回か今回にしてください"
 	}
 	return ""

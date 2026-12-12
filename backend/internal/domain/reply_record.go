@@ -27,8 +27,8 @@ type ReplyRecordDoc struct {
 	Records map[string]ReplyRecord `json:"records"`
 }
 
-// CountSent は doc の中で since 以降に YouTube へ送った投稿の件数を返す。
-func CountSent(doc ReplyRecordDoc, since time.Time) int {
+// CountSent は記録の中で since 以降に YouTube へ送った投稿の件数を返す。
+func (doc ReplyRecordDoc) CountSent(since time.Time) int {
 	n := 0
 	for _, r := range doc.Records {
 		if r.Sent && !r.At.Before(since) {

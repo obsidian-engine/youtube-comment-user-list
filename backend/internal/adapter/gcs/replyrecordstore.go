@@ -38,7 +38,7 @@ func (s *ReplyRecordStore) CountSentSince(ctx context.Context, since time.Time) 
 		if err != nil {
 			return 0, err
 		}
-		n += domain.CountSent(doc, since)
+		n += doc.CountSent(since)
 	}
 	return n, nil
 }

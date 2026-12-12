@@ -193,8 +193,8 @@ func TestLatestSlot(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := latestSlot(c.now, c.enabledAt, ScheduledIntervalMinutes); !got.Equal(c.want) {
-				t.Errorf("latestSlot = %v, want %v", got, c.want)
+			if got := domain.LatestSlot(c.now, c.enabledAt, ScheduledIntervalMinutes); !got.Equal(c.want) {
+				t.Errorf("LatestSlot = %v, want %v", got, c.want)
 			}
 		})
 	}
@@ -304,8 +304,8 @@ func TestLatestSlot_Intervals(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := latestSlot(c.now, lower, c.interval); !got.Equal(c.want) {
-				t.Errorf("latestSlot = %v, want %v", got, c.want)
+			if got := domain.LatestSlot(c.now, lower, c.interval); !got.Equal(c.want) {
+				t.Errorf("LatestSlot = %v, want %v", got, c.want)
 			}
 		})
 	}

@@ -18,9 +18,6 @@ const (
 	DefaultPhraseIntervalMinutes = 20
 )
 
-// allowedPhraseIntervalMinutes は一言の間隔 (分) として受け付ける値。どれも 24 時間を割り切り、日をまたいでも区切りがずれない。
-var allowedPhraseIntervalMinutes = []int{20, 30, 60, 90, 120}
-
 // newPhraseID は一言の識別子を作る。
 var newPhraseID = uuid.NewString
 
@@ -35,7 +32,7 @@ func migratePhrases(s domain.BotSettings) domain.BotSettings {
 	}
 	interval := scheduleInterval(s)
 	// 今の間隔のうち 10 分と 15 分は新しい選択肢に無いので、最も短い 20 分にする。
-	if !slices.Contains(allowedPhraseIntervalMinutes, interval) {
+	if !slices.Contains(domain.AllowedPhraseIntervalMinutes, interval) {
 		interval = DefaultPhraseIntervalMinutes
 	}
 	current := uniqueTrimmed(scheduleMessages(s))
@@ -111,7 +108,7 @@ func (c PhraseChange) clean() (PhraseChange, error) {
 
 // validatePhraseInterval は、送られた間隔が選択肢に無ければ invalid_argument を返す。省略 (nil) は検証しない。
 func validatePhraseInterval(minutes *int) error {
-	if minutes != nil && !slices.Contains(allowedPhraseIntervalMinutes, *minutes) {
+	if minutes != nil && !slices.Contains(domain.AllowedPhraseIntervalMinutes, *minutes) {
 		return invalidPhrase("間隔は 20・30・60・90・120 分のどれかにしてください")
 	}
 	return nil
@@ -149,21 +146,10 @@ func checkUsageChange(phrases []domain.BotPhrase, from, to domain.PhraseUsage) e
 	if from == domain.PhraseUsageAlways {
 		return invalidPhrase("毎回使う一言は今回だけにできません。使わないにしてから今回を指定してください")
 	}
-	if countActivePhrases(phrases) >= MaxActiveBotPhrases {
+	if domain.CountActivePhrases(phrases) >= MaxActiveBotPhrases {
 		return invalidPhrase(fmt.Sprintf("使う一言は %d 件までです。ほかの一言を使わないにしてから指定してください", MaxActiveBotPhrases))
 	}
 	return nil
-}
-
-// countActivePhrases は使う一言 (毎回と今回) の件数を返す。紐付けの無い今回の一言も含める。
-func countActivePhrases(phrases []domain.BotPhrase) int {
-	n := 0
-	for _, p := range phrases {
-		if p.Usage != domain.PhraseUsageOff {
-			n++
-		}
-	}
-	return n
 }
 
 func isOncePhrase(p domain.BotPhrase) bool { return p.Usage == domain.PhraseUsageOnce }
